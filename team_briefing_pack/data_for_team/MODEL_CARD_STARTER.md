@@ -37,7 +37,16 @@
 1. **Extreme Out-of-Distribution Snowstorm (`2026-03-13`):** `6.31 in` of snow hit SEA (5.4× the 2023–2025 99th percentile of `1.17 in`), disrupting `371` of `429` departures (`86.5%`) with `172` cancellations — far above the worst day in 2023–2025 training (`262`). Our model correctly flagged `HIGH` (`151` vs. `79` baseline) and fired the automated snow guardrail, but underestimated severity by `220` flights. *(Role 3: add 1-sentence news/operations context.)*
 2. **Sudden Non-Weather / Mid-Day Shocks (`2026-07-16` & `2026-08-24`):** `331` disrupted on `2026-07-16` (light rain `0.25 in`, moderate wind `22.6 mph`) and `234` disrupted on `2026-08-24` (`0.00 in` rain). Model called `NORMAL` (`129` and `127`) because sudden carrier IT outages, crew shortages, or national ATC ground stops are invisible at 6:00 PM the night before.
 3. **Extreme Wind Non-Linearity (`2026-03-11`):** `156` disrupted during `57.3 mph` wind gusts + `1.06 in` rain; linear Ridge underpredicted (`74.4`), **but** our automated Out-of-Range Guardrail fired because `57.3 mph` exceeds the 2023–2025 99th percentile.
-4. **Observed vs. Forecast Weather Gap & Baseline Drift:** Historical weather from Open-Meteo is observed daily weather, whereas live 6 PM operations use 24-hour forecasts (so real-world accuracy will be slightly noisier on storm-timing edge cases). Median daily disruptions also rose `+15%` from `83.5` (2023–2025) to `96.0` (2026), while input PSI remained low (`0.045–0.090`).
+4. **Observed vs. Forecast Weather Gap & Baseline Drift:** Historical weather from Open-Meteo Archive is *observed* daily weather, whereas live 6 PM operations rely on 24-hour forecasts. To verify our lift is not a weather-leakage artifact, we ran two diagnostics directly on the frozen 2026 test set (no refitting):
+
+| 2026 Weather Sensitivity Check (243 Days) | MAE (vs. `32.8` Baseline) | High-Alert PR-AUC (vs. `0.185` Base) | Takeaway |
+|---|---:|---:|---|
+| **Observed Weather (Reported Benchmark)** | **21.02** | **0.674** | Full evening-before feature set |
+| **24-Hr Forecast-Noise Stress Test** *(100 runs: ±3°F temp, ±35% rain, ±40% snow, ±25% wind)* | **21.13** *(±0.17)* | **0.657** *(62.6% recall)* | Only `+0.11` flight MAE drop under realistic forecast error |
+| **Zero-Weather Ablation** *(schedule + `.shift(1)` lags + calendar only)* | **21.61** | **0.669** | Still beats 4-week baseline by **−34%**; **84.5%** of SHAP signal is non-weather |
+
+   - *Production Pilot Fix:* During a 30-day SEA shadow-mode pilot, log real 6:00 PM NWS/Open-Meteo 24-hour forecasts daily and retrain on true logged day-ahead forecasts before full rollout.
+   - *Drift:* Median daily disruptions rose `+15%` from `83.5` (`2023–2025`) to `96.0` (`2026`), while input PSI remained low (`0.045–0.090`).
 
 ## 5. Stakeholder Harms
 - **Frontline Airport & Airline Crews:** Setting the High-alert cutoff too aggressively triggers excessive standby call-ins (`>25%` of days), causing overtime fatigue and schedule whiplash.
