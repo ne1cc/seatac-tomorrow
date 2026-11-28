@@ -47,7 +47,8 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .block-container { padding-top: 1.2rem; padding-bottom: 2rem; max-width: 1180px; }
+      .block-container { padding-top: 3.2rem; padding-bottom: 2.2rem; max-width: 1180px; }
+      header[data-testid="stHeader"] { background: transparent; }
       .hero-banner {
         background: linear-gradient(135deg, #0F2744 0%, #1B3B66 100%);
         color: #FFFFFF;
@@ -174,6 +175,11 @@ def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols:
     vals = [x[1] for x in top5]
     colors = ["#DC2626" if v >= 0 else "#0D9488" for v in vals]
 
+    # Add generous horizontal range padding so negative bar text never overlaps y-axis labels
+    max_abs = max((abs(v) for v in vals), default=10.0)
+    x_min = min(min(vals), 0.0) - max_abs * 0.38
+    x_max = max(max(vals), 0.0) + max_abs * 0.32
+
     fig = go.Figure(
         go.Bar(
             x=vals,
@@ -186,13 +192,20 @@ def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols:
         )
     )
     fig.update_layout(
-        height=230,
-        margin=dict(l=10, r=55, t=10, b=20),
+        height=245,
+        margin=dict(l=12, r=30, t=10, b=24),
         xaxis_title="Impact on Predicted Disrupted Departures (vs. typical day)",
         yaxis_title="",
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
-        xaxis=dict(zeroline=True, zerolinewidth=1.5, zerolinecolor="#64748B", gridcolor="#E2E8F0"),
+        xaxis=dict(
+            range=[x_min, x_max],
+            zeroline=True,
+            zerolinewidth=1.5,
+            zerolinecolor="#64748B",
+            gridcolor="#E2E8F0",
+        ),
+        yaxis=dict(automargin=True),
         font=dict(size=12, color="#1E293B"),
     )
     return fig
@@ -433,19 +446,44 @@ def main() -> None:
         st.caption(
             "All models trained on 2023–2024, tuned strictly on 2025 validation, and evaluated ONCE on held-out Jan–Aug 2026 (243 days)."
         )
-        sc1, sc2 = st.columns(2)
-        with sc1:
-            st.markdown("**Regression Track — Predicting Exact Disrupted Count**")
-            reg_tbl = metrics[metrics["track"] == "Regression"][
-                ["model", "val_mae", "test_mae", "test_rmse", "test_r2", "notes"]
-            ].copy()
-            st.dataframe(reg_tbl, hide_index=True, width="stretch")
-        with sc2:
-            st.markdown("**High-Alert Track (≥150 flights) — Imbalanced Metrics & Staffing Cost**")
-            clf_tbl = metrics[metrics["track"] == "HighAlert_Clf"][
-                ["model", "test_pr_auc", "test_recall", "test_precision", "test_flag_rate", "test_cost_243d", "annualized_savings_vs_base"]
-            ].copy()
-            st.dataframe(clf_tbl, hide_index=True, width="stretch")
+        st.markdown("**Regression Track — Predicting Exact Disrupted Count**")
+        reg_tbl = metrics[metrics["track"] == "Regression"][
+            ["model", "val_mae", "test_mae", "test_rmse", "test_r2", "notes"]
+        ].copy()
+        reg_tbl["notes"] = reg_tbl["notes"].fillna("")
+        reg_tbl = reg_tbl.rename(columns={
+            "model": "Model",
+            "val_mae": "2025 Val MAE",
+            "test_mae": "2026 Test MAE",
+            "test_rmse": "2026 RMSE",
+            "test_r2": "2026 R²",
+            "notes": "Notes",
+        })
+        for c in ["2025 Val MAE", "2026 Test MAE", "2026 RMSE", "2026 R²"]:
+            reg_tbl[c] = reg_tbl[c].map(lambda x: f"{x:.2f}")
+        st.dataframe(reg_tbl, hide_index=True, width="stretch")
+
+        st.markdown("**High-Alert Track (≥150 flights) — Imbalanced Metrics & Staffing Cost**")
+        clf_tbl = metrics[metrics["track"] == "HighAlert_Clf"][
+            ["model", "test_pr_auc", "test_recall", "test_precision", "test_flag_rate", "test_cost_243d", "annualized_savings_vs_base", "notes"]
+        ].copy()
+        clf_tbl["notes"] = clf_tbl["notes"].fillna("")
+        clf_tbl = clf_tbl.rename(columns={
+            "model": "Model",
+            "test_pr_auc": "PR-AUC",
+            "test_recall": "Recall",
+            "test_precision": "Precision",
+            "test_flag_rate": "Flag Rate",
+            "test_cost_243d": "2026 Cost (243d)",
+            "annualized_savings_vs_base": "Annualized Savings",
+            "notes": "Notes",
+        })
+        clf_tbl["PR-AUC"] = clf_tbl["PR-AUC"].map(lambda x: f"{x:.3f}")
+        for c in ["Recall", "Precision", "Flag Rate"]:
+            clf_tbl[c] = clf_tbl[c].map(lambda x: f"{x * 100:.1f}%")
+        clf_tbl["2026 Cost (243d)"] = clf_tbl["2026 Cost (243d)"].map(lambda x: f"${x:,.0f}")
+        clf_tbl["Annualized Savings"] = clf_tbl["Annualized Savings"].map(lambda x: f"${x:+,.0f}/yr")
+        st.dataframe(clf_tbl, hide_index=True, width="stretch")
 
         # Interactive Week 3 Dollar Cost Sensitivity Check
         st.markdown("**Week 3 Interactive Cost Check — Choose the Cutoff in Dollars (Held-Out 2026)**")
@@ -479,7 +517,13 @@ def main() -> None:
         fig_tl.add_trace(go.Scatter(x=preds["Date"], y=preds["actual_disrupted"], name="Actual Disrupted", line=dict(color="#94A3B8", width=1.4)))
         fig_tl.add_trace(go.Scatter(x=preds["Date"], y=preds["baseline_4wk"], name="4-Wk Baseline", line=dict(color="#D97706", width=1.5, dash="dot")))
         fig_tl.add_trace(go.Scatter(x=preds["Date"], y=preds["pred_disrupted"], name=f"{meta['primary_reg_model']} Forecast", line=dict(color="#0F2744", width=2.0)))
-        fig_tl.add_hline(y=meta["high_threshold_flights"], line_dash="dash", line_color="#DC2626", annotation_text="HIGH Alert (150)")
+        fig_tl.add_hline(
+            y=meta["high_threshold_flights"],
+            line_dash="dash",
+            line_color="#DC2626",
+            annotation_text="HIGH Alert (150)",
+            annotation_position="top left",
+        )
         fig_tl.update_layout(
             height=300,
             margin=dict(l=10, r=10, t=25, b=20),
