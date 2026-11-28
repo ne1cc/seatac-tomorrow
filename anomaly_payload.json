@@ -1,0 +1,63 @@
+{
+  "kpi": "Departures from Seattle-Tacoma (SEA) delayed 15+ min or cancelled",
+  "date": "2023-02-23",
+  "weekday": "Thursday",
+  "disrupted_departures": 159,
+  "typical_day": 58.5,
+  "times_typical": 2.7,
+  "total_departures": 423,
+  "disruption_rate_pct": 37.6,
+  "robust_z_score": 22.7,
+  "flagged_by_model": true,
+  "flagged_by_baseline_rule": false,
+  "top_segments": [
+    {
+      "dimension": "Airline",
+      "segment": "Alaska Airlines",
+      "disrupted": 88,
+      "typical_day": 29.5,
+      "change": 58.5,
+      "share_of_total_change_pct": 55.2
+    },
+    {
+      "dimension": "Airline",
+      "segment": "Delta",
+      "disrupted": 33,
+      "typical_day": 11.5,
+      "change": 21.5,
+      "share_of_total_change_pct": 20.3
+    },
+    {
+      "dimension": "Airline",
+      "segment": "SkyWest",
+      "disrupted": 23,
+      "typical_day": 4.0,
+      "change": 19.0,
+      "share_of_total_change_pct": 17.9
+    },
+    {
+      "dimension": "Destination",
+      "segment": "Other airports",
+      "disrupted": 108,
+      "typical_day": 39.0,
+      "change": 69.0,
+      "share_of_total_change_pct": 67.6
+    },
+    {
+      "dimension": "Destination",
+      "segment": "PDX",
+      "disrupted": 12,
+      "typical_day": 1.0,
+      "change": 11.0,
+      "share_of_total_change_pct": 10.8
+    },
+    {
+      "dimension": "Destination",
+      "segment": "SFO",
+      "disrupted": 10,
+      "typical_day": 3.0,
+      "change": 7.0,
+      "share_of_total_change_pct": 6.9
+    }
+  ]
+}

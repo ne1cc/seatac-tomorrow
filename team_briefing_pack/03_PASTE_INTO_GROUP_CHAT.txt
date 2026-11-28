@@ -1,0 +1,10 @@
+Hey Team 20! Quick update on our Sea-Tac Tomorrow final project (hard submission Fri Dec 4, Demo Day Sat Dec 5):
+
+I ran a full audit of our starter script (`sea_flights.py`) against our proposal and Dr. Akoum's 40-pt rubric. Good news: our proposal and 603k-row dataset are solid, and everything we need fits cleanly inside BUS AN 517 Weeks 1–6 (no crazy extra ML needed). The catch: `sea_flights.py` currently looks backward at past anomalies instead of forecasting tomorrow, so we're pivoting it into a clean 3-tab local Streamlit app ("Sea-Tac Tomorrow — Evening Ops Briefing").
+
+To move fast over the next 8 days with zero code merge headaches, I packaged our full plan, timeline, and a 5-person split into this folder (`team_briefing_pack`). **4 of the 5 roles require zero Python/coding** and cover 25 of the 40 rubric points (Business Cost Sheet, Model Card & Failure Audit, Exec Deck, and QA/Q&A/Backup Video). I'll drop 3 plain CSVs on Monday Nov 30 so everyone can plug final numbers straight into Sheets/Docs/Slides.
+
+Please take 3 mins to skim `00_START_HERE_TEAM_OVERVIEW.md` and `01_ROLES_AND_ACTION_ITEMS.md`, and reply with:
+1. Which Role (1–5) you want to claim
+2. Whether the 4 default product/cost decisions in Section 5 look good
+3. Your availability for our only two team syncs: **Mon Nov 30 (30 min)** and **Thu Dec 3 (45 min)**!
