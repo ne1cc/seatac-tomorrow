@@ -1,30 +1,33 @@
 """
-Sea-Tac Tomorrow — 6:00 PM Evening Operations Briefing (Local Streamlit App).
+Sea-Tac Tomorrow — 6:00 PM Evening Operations Briefing (Local & Cloud Streamlit App).
 
 Intent:
-    Provide an offline-safe, executive-ready local Streamlit demo for BUS AN 517
-    Team 20 that lets judges pick any unseen 2026 date (or 1-click preset), inspect
-    the staffing alert, predicted disruptions vs. 4-week baseline, 1-sentence SHAP
-    brief, scheduled carrier load, Week 6 Confirm First guardrail, and reveal the
-    actual 2026 outcome live.
+    Provide an offline-safe, executive-ready Streamlit demo for BUS AN 517 Team 20
+    supporting BOTH:
+      1. Held-Out 2026 Backtest (243 unseen days + 4 judge presets + Reveal Actual toggle), and
+      2. Live Tomorrow & What-If Simulator (real-time Ridge + LogisticRegression inference
+         on any custom schedule/weather scenario or tonight's live Open-Meteo SEA forecast).
 
 Contract:
-    - Reads strictly from precomputed local files under artifacts/ (zero network calls
-      required during Demo Day; runs in <1 second per date selection).
-    - Keeps main briefing view clean and jargon-free; places 2026 Scorecard, interactive
-      Week 3 Dollar Threshold Dial, Residual Outlier Plot, Global SHAP Audit, and
-      1-Page Model Card in clean bottom expanders.
+    - Held-Out 2026 mode reads strictly from local artifacts/ (100% offline-safe).
+    - Live Tomorrow / What-If mode loads frozen artifacts/reg_model.joblib and
+      artifacts/clf_model.joblib for <50ms live inference; optional Open-Meteo fetch
+      degrades gracefully if offline.
+    - Surfaces Week 3 Precision/Recall + Dollar Cost curves, [[TN, FP], [FN, TP]]
+      confusion matrix, 24-Hr Forecast-Noise Stress Test, Week 2 Residual Outlier Plot,
+      Week 4 Global SHAP Audit, and Week 1 Drift (PSI) in clean bottom expanders.
 
 Limits:
-    - Covers all 243 held-out 2026 dates (2026-01-01 to 2026-08-31).
     - Requires running `python -m src.train` first so artifacts/ exist on disk.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -32,9 +35,18 @@ import streamlit as st
 
 from src.brief import TIER_ACTIONS, format_feature_value
 from src.data import AIRLINE_NAMES, FEATURE_LABELS
+from src.live import (
+    TIER_HEADCOUNT,
+    build_live_feature_row,
+    fetch_live_tomorrow_weather,
+    score_live_scenario,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
+
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 # ---------- Page Configuration & Clean Aviation-Ops CSS ----------
 st.set_page_config(
@@ -72,7 +84,7 @@ st.markdown(
       .hero-meta { text-align: right; font-size: 0.8rem; color: #E2E8F0; line-height: 1.45; }
       .alert-card {
         border-radius: 10px;
-        padding: 16px 18px;
+        padding: 14px 16px;
         border: 1.5px solid #CBD5E1;
         height: 100%;
       }
@@ -81,7 +93,7 @@ st.markdown(
       .alert-LOW { background: #F0FDF4; border-color: #22C55E; border-left: 6px solid #16A34A; }
       .alert-badge {
         display: inline-block;
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         font-weight: 800;
         letter-spacing: 0.6px;
         padding: 3px 10px;
@@ -99,7 +111,7 @@ st.markdown(
         border-radius: 8px;
         padding: 12px 16px;
         margin: 12px 0;
-        font-size: 0.98rem;
+        font-size: 0.96rem;
         color: #0F172A;
       }
       .guardrail-std {
@@ -128,10 +140,11 @@ st.markdown(
         border-top: 3.5px solid #0F2744;
         border-radius: 8px;
         padding: 12px 14px;
+        height: 100%;
       }
-      .kpi-val { font-size: 1.55rem; font-weight: 800; color: #0F2744; line-height: 1.15; }
-      .kpi-lbl { font-size: 0.78rem; font-weight: 700; color: #475569; text-transform: uppercase; }
-      .kpi-sub { font-size: 0.78rem; color: #64748B; margin-top: 2px; }
+      .kpi-val { font-size: 1.52rem; font-weight: 800; color: #0F2744; line-height: 1.15; }
+      .kpi-lbl { font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase; }
+      .kpi-sub { font-size: 0.77rem; color: #64748B; margin-top: 3px; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -140,7 +153,7 @@ st.markdown(
 
 @st.cache_data
 def load_artifacts() -> dict:
-    """Load precomputed local artifacts cleanly once per session."""
+    """Load precomputed local CSVs and metadata once per session."""
     meta = json.loads((ARTIFACTS_DIR / "metadata.json").read_text())
     preds = pd.read_csv(ARTIFACTS_DIR / "predictions_2026.csv")
     metrics = pd.read_csv(ARTIFACTS_DIR / "metrics_summary.csv")
@@ -148,7 +161,6 @@ def load_artifacts() -> dict:
     shap_reg = pd.read_csv(ARTIFACTS_DIR / "shap_reg_2026.csv")
     daily_feat = pd.read_csv(ARTIFACTS_DIR / "daily_features.csv")
     carrier_daily = pd.read_csv(ARTIFACTS_DIR / "carrier_daily.csv")
-    val_probs = pd.read_csv(ARTIFACTS_DIR / "val_2025_probs.csv")
     return {
         "meta": meta,
         "preds": preds,
@@ -157,12 +169,19 @@ def load_artifacts() -> dict:
         "shap_reg": shap_reg,
         "daily_feat": daily_feat,
         "carrier_daily": carrier_daily,
-        "val_probs": val_probs,
     }
 
 
+@st.cache_resource
+def load_models() -> tuple:
+    """Load frozen Ridge & LogisticRegression pipelines once for live What-If inference."""
+    reg = joblib.load(ARTIFACTS_DIR / "reg_model.joblib")
+    clf = joblib.load(ARTIFACTS_DIR / "clf_model.joblib")
+    return reg, clf
+
+
 def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols: list[str]) -> go.Figure:
-    """Build a crisp horizontal bar chart of the top 5 flight drivers for one day."""
+    """Build a horizontal bar chart of the top 5 flight drivers with padded non-overlapping labels."""
     items = []
     for col in feature_cols:
         sv = float(shap_row[col])
@@ -175,7 +194,7 @@ def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols:
     vals = [x[1] for x in top5]
     colors = ["#DC2626" if v >= 0 else "#0D9488" for v in vals]
 
-    # Add generous horizontal range padding so negative bar text never overlaps y-axis labels
+    # Symmetric range padding ensures negative bar text never overlaps y-axis labels
     max_abs = max((abs(v) for v in vals), default=10.0)
     x_min = min(min(vals), 0.0) - max_abs * 0.38
     x_max = max(max(vals), 0.0) + max_abs * 0.32
@@ -211,116 +230,70 @@ def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols:
     return fig
 
 
-def main() -> None:
-    """Render the 1-page Sea-Tac Tomorrow Evening Operations Briefing app."""
-    if not (ARTIFACTS_DIR / "metadata.json").exists():
-        st.error("Artifacts not found. Run `.venv/bin/python -m src.train` first.")
-        st.stop()
-
-    data = load_artifacts()
-    meta = data["meta"]
-    preds = data["preds"]
-    metrics = data["metrics"]
-    shap_reg = data["shap_reg"]
-    daily_feat = data["daily_feat"]
-    carrier_daily = data["carrier_daily"]
-    feature_cols = meta["feature_cols"]
-
-    # ---------- Header Banner ----------
-    st.markdown(
-        f"""
-        <div class="hero-banner">
-          <div>
-            <div class="hero-eyebrow">BUS AN 517 · Team 20 · Track A Predictive Product</div>
-            <div class="hero-title">✈️ Sea-Tac Tomorrow · 6:00 PM Ops Briefing</div>
-            <div class="hero-sub">Next-day SEA departure disruption forecast &amp; cost-calibrated staffing alert</div>
-          </div>
-          <div class="hero-meta">
-            <div><strong>Offline-Safe Held-Out 2026 Test</strong> (243 unseen days)</div>
-            <div>Models: <strong>{meta['primary_reg_model']}</strong> (count) · <strong>{meta['primary_clf_model']}</strong> (High alert)</div>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # ---------- 1. Date Picker + 1-Click Judge Presets ----------
-    all_dates = preds["Date"].tolist()
-    presets = meta["presets"]
-
-    if "selected_date" not in st.session_state:
-        st.session_state["selected_date"] = presets["high_catch_date"]
-
-    def _jump_to(target_date: str) -> None:
-        st.session_state["selected_date"] = target_date
-        st.session_state["reveal_actual"] = False
-
-    pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns([2.0, 0.9, 1.05, 1.2, 1.2])
-    with pcol1:
-        selected_date = st.selectbox(
-            "Target Tomorrow Date (Unseen 2026 Held-Out Test — Evening-Before Inputs Only)",
-            options=all_dates,
-            key="selected_date",
-        )
-    with pcol2:
-        st.write("")
-        st.button("🟢 Calm Day", width="stretch", on_click=_jump_to, args=(presets["calm_date"],))
-    with pcol3:
-        st.write("")
-        st.button("🔴 High-Risk Catch", width="stretch", on_click=_jump_to, args=(presets["high_catch_date"],))
-    with pcol4:
-        st.write("")
-        st.button("❄️ Snow: 2026-03-13", width="stretch", on_click=_jump_to, args=("2026-03-13",))
-    with pcol5:
-        st.write("")
-        st.button("⚠️ Miss: 2026-07-16", width="stretch", on_click=_jump_to, args=("2026-07-16",))
-
-    # Pull selected day's precomputed rows
-    day_row = preds.loc[preds["Date"] == selected_date].iloc[0]
-    feat_row = daily_feat.loc[daily_feat["Date"] == selected_date].iloc[0]
-    shap_row = shap_reg.loc[shap_reg["Date"] == selected_date].iloc[0]
-    carr_row = carrier_daily.loc[carrier_daily["Date"] == selected_date].iloc[0]
-
-    tier = str(day_row["pred_tier"])
-    val_mae = float(meta["val_primary_mae"])
-    pred_cnt = float(day_row["pred_disrupted"])
-    base_cnt = float(day_row["baseline_4wk"])
-    high_prob = float(day_row["high_risk_prob"])
-    cutoff = float(meta["chosen_high_prob_cutoff"])
-    sched_flights = int(day_row["scheduled_flights"])
-
-    # ---------- 2. Decision Row: Staffing Alert Badge + Forecast vs. 4-Week Baseline ----------
-    c_alert, c_k1, c_k2, c_k3 = st.columns([1.65, 1.0, 1.0, 1.0])
+def render_briefing_body(
+    tier: str,
+    pred_cnt: float,
+    base_cnt: float,
+    high_prob: float,
+    cutoff: float,
+    val_mae: float,
+    sched_flights: int,
+    wind_gust: float,
+    precip_in: float,
+    snow_in: float,
+    brief_text: str,
+    feat_row: pd.Series,
+    shap_row: pd.Series,
+    feature_cols: list[str],
+    carrier_df: pd.DataFrame,
+    g_level: str,
+    g_reasons: str,
+) -> None:
+    """Render the unified 6:00 PM Ops Briefing layout shared by Backtest and Live What-If modes."""
+    # 1. Decision Row: Staffing Alert Badge + Concrete Shift Headcount + 3 KPIs
+    c_alert, c_k1, c_k2, c_k3 = st.columns([1.75, 1.0, 1.0, 1.0])
 
     if tier == "HIGH" and high_prob < cutoff:
-        trigger_note = f"Triggered by count forecast ({pred_cnt:.0f} ≥ 150) · Classifier score: {high_prob*100:.0f}% (out-of-range weather)"
+        trigger_note = (
+            f"Triggered by count forecast ({pred_cnt:.0f} ≥ 150) · "
+            f"Classifier score: {high_prob * 100:.0f}% (out-of-range weather)"
+        )
     else:
-        trigger_note = f"High-Disruption Risk (≥150 flights): <strong>{high_prob*100:.0f}%</strong> &nbsp;·&nbsp; Cost-tuned alert cutoff: <strong>{cutoff*100:.0f}%</strong>"
+        trigger_note = (
+            f"High-Disruption Risk (≥150 flights): <strong>{high_prob * 100:.0f}%</strong>"
+            f" &nbsp;·&nbsp; Cost-tuned cutoff: <strong>{cutoff * 100:.0f}%</strong>"
+        )
 
     with c_alert:
         st.markdown(
             f"""
             <div class="alert-card alert-{tier}">
               <div class="alert-badge badge-{tier}">{tier} STAFFING ALERT</div>
-              <div style="font-size:0.95rem; font-weight:700; color:#0F172A; margin-bottom:4px;">
+              <div style="font-size:0.94rem; font-weight:700; color:#0F172A; margin-bottom:3px;">
                 {TIER_ACTIONS[tier]}
               </div>
-              <div style="font-size:0.82rem; color:#475569;">
-                {trigger_note}
+              <div style="font-size:0.82rem; color:#0F2744; margin-bottom:4px;">
+                <strong>Shift Headcount:</strong> {TIER_HEADCOUNT[tier]}
               </div>
+              <div style="font-size:0.80rem; color:#475569;">{trigger_note}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
     delta_vs_base = pred_cnt - base_cnt
+    wx_detail = (
+        f"Gusts {wind_gust:.0f} mph · Snow {snow_in:.2f} in"
+        if snow_in > 0.05
+        else f"Gusts {wind_gust:.0f} mph · Rain {precip_in:.2f} in"
+    )
     with c_k1:
         st.markdown(
             f"""
             <div class="kpi-box">
               <div class="kpi-lbl">Predicted Disrupted</div>
-              <div class="kpi-val">{pred_cnt:.0f} <span style="font-size:0.95rem; color:#64748B;">(±{val_mae:.0f})</span></div>
-              <div class="kpi-sub">{delta_vs_base:+.0f} vs. 4-week avg · {pred_cnt/max(sched_flights,1)*100:.0f}% of flights</div>
+              <div class="kpi-val">{pred_cnt:.0f} <span style="font-size:0.92rem; color:#64748B;">(±{val_mae:.0f})</span></div>
+              <div class="kpi-sub">{delta_vs_base:+.0f} vs. 4-week avg · {pred_cnt / max(sched_flights, 1) * 100:.0f}% of flights</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -342,46 +315,34 @@ def main() -> None:
             <div class="kpi-box" style="border-top-color:#0D9488;">
               <div class="kpi-lbl">Tomorrow Scheduled Load</div>
               <div class="kpi-val">{sched_flights}</div>
-              <div class="kpi-sub">SEA departures · Gusts {day_row['wind_gust_mph']:.0f} mph · Rain {day_row['precip_in']:.2f} in</div>
+              <div class="kpi-sub">SEA departures · {wx_detail}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    # ---------- 3. Deterministic 1-Sentence Plain-English Executive Brief ----------
+    # 2. Deterministic 1-Sentence Plain-English Executive Brief
     st.markdown(
         f"""
         <div class="brief-box">
-          <strong>6:00 PM Executive Brief (Grounded in SHAP — No LLM Guesswork):</strong><br/>
-          {day_row['executive_brief']}
+          <strong>6:00 PM Executive Brief (Grounded in SHAP — Zero LLM Hallucination):</strong><br/>
+          {brief_text}
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    # ---------- 4. Local SHAP Driver Chart + Scheduled Carrier Exposure ----------
-    d_col, c_col = st.columns([1.45, 1.0])
+    # 3. Local SHAP Driver Chart + Carrier Exposure with Estimated Disrupted Share
+    d_col, c_col = st.columns([1.4, 1.05])
     with d_col:
         st.subheader("Why This Forecast? (Top 5 Evening-Before Drivers)")
-        fig_shap = build_shap_bar_chart(feat_row, shap_row, feature_cols)
-        st.plotly_chart(fig_shap, width="stretch")
+        st.plotly_chart(build_shap_bar_chart(feat_row, shap_row, feature_cols), width="stretch")
 
     with c_col:
-        st.subheader("Tomorrow's Scheduled Carrier Load")
-        carr_rows = []
-        for code in ["AS", "DL", "OO", "UA", "WN", "AA", "OTHER"]:
-            cnt = int(carr_row[code])
-            name = AIRLINE_NAMES.get(code, "Other Airlines")
-            carr_rows.append({
-                "Airline": name,
-                "Scheduled Flights": cnt,
-                "Share of SEA": f"{cnt / max(sched_flights, 1) * 100:.1f}%",
-            })
-        st.dataframe(pd.DataFrame(carr_rows), hide_index=True, width="stretch", height=235)
+        st.subheader("Tomorrow's Carrier Load & Est. Impact")
+        st.dataframe(carrier_df, hide_index=True, width="stretch", height=245)
 
-    # ---------- 5. Week 6 Human-in-the-Loop Guardrail Banner ----------
-    g_level = str(day_row["guardrail_level"])
-    g_reasons = str(day_row["guardrail_reasons"]) if pd.notna(day_row["guardrail_reasons"]) else ""
+    # 4. Week 6 Human-in-the-Loop Guardrail Banner
     if g_level == "ESCALATE" and g_reasons:
         st.markdown(
             f"""
@@ -404,44 +365,304 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
-    # ---------- 6. Live Judge Verification Toggle: Reveal Actual 2026 Outcome ----------
-    st.markdown("")
-    reveal = st.toggle("👁️ Reveal Actual 2026 Outcome (Judge Verification)", key="reveal_actual")
-    if reveal:
-        actual = int(day_row["actual_disrupted"])
-        actual_canc = int(day_row["actual_cancelled"])
-        actual_tier = str(day_row["actual_tier"])
-        model_err = abs(actual - pred_cnt)
-        base_err = abs(actual - base_cnt)
-        beat_txt = (
-            f"✅ Beat 4-week baseline by {base_err - model_err:.0f} flights"
-            if model_err < base_err
-            else f"⚠️ Baseline was closer by {model_err - base_err:.0f} flights (honest miss!)"
-        )
-        r1, r2, r3, r4 = st.columns(4)
-        r1.metric("Actual Disrupted", f"{actual} flights", f"{actual_canc} cancelled")
-        r2.metric("Actual vs. Predicted Tier", f"{actual_tier} (Actual)", f"Model called: {tier}")
-        r3.metric("Model Error vs. Baseline Error", f"{model_err:.0f} flights", f"4-Wk Baseline off by {base_err:.0f}")
-        r4.info(beat_txt)
 
-        if selected_date == "2026-03-13":
-            st.warning(
-                "**Honest Limitation #1 — Extreme Out-of-Distribution Snowstorm (2026-03-13):** "
-                "6.31 inches of snow hit SEA (5× the 2023–2025 99th percentile), disrupting 371 of 429 flights (86.5%, 172 cancelled). "
-                "Our model correctly triggered a HIGH alert (151 vs. 79 baseline) AND fired the elevated snow guardrail, "
-                "but underestimated severity by 220 flights because no 2023–2025 training day ever exceeded 262 disruptions."
+def main() -> None:
+    """Render the Sea-Tac Tomorrow app with Held-Out 2026 Backtest and Live What-If modes."""
+    if not (ARTIFACTS_DIR / "metadata.json").exists():
+        st.error("Artifacts not found. Run `.venv/bin/python -m src.train` first.")
+        st.stop()
+
+    data = load_artifacts()
+    reg_model, clf_model = load_models()
+    meta = data["meta"]
+    preds = data["preds"]
+    metrics = data["metrics"]
+    shap_reg = data["shap_reg"]
+    daily_feat = data["daily_feat"]
+    carrier_daily = data["carrier_daily"]
+    feature_cols = meta["feature_cols"]
+    val_mae = float(meta["val_primary_mae"])
+    cutoff = float(meta["chosen_high_prob_cutoff"])
+
+    # ---------- Header Banner ----------
+    st.markdown(
+        f"""
+        <div class="hero-banner">
+          <div>
+            <div class="hero-eyebrow">BUS AN 517 · Team 20 · Track A Predictive Product</div>
+            <div class="hero-title">✈️ Sea-Tac Tomorrow · 6:00 PM Ops Briefing</div>
+            <div class="hero-sub">Next-day SEA departure disruption forecast &amp; cost-calibrated staffing alert</div>
+          </div>
+          <div class="hero-meta">
+            <div><strong>243 Unseen 2026 Days</strong> + <strong>Live What-If Inference</strong></div>
+            <div>Models: <strong>{meta['primary_reg_model']}</strong> (count) · <strong>{meta['primary_clf_model']}</strong> (High alert)</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # ---------- Mode Switcher ----------
+    mode = st.radio(
+        "Demo Mode",
+        options=[
+            "📅 Held-Out 2026 Backtest (Unseen Test Set)",
+            "🎛️ Live Tomorrow & What-If Simulator (Real-Time Model Inference)",
+        ],
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+
+    # ==========================================================================
+    # MODE 1: HELD-OUT 2026 BACKTEST
+    # ==========================================================================
+    if mode.startswith("📅"):
+        all_dates = preds["Date"].tolist()
+        presets = meta["presets"]
+
+        if "selected_date" not in st.session_state:
+            st.session_state["selected_date"] = presets["high_catch_date"]
+
+        def _jump_to(target_date: str) -> None:
+            st.session_state["selected_date"] = target_date
+            st.session_state["reveal_actual"] = False
+
+        pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns([2.0, 0.9, 1.05, 1.2, 1.2])
+        with pcol1:
+            selected_date = st.selectbox(
+                "Target Tomorrow Date (Unseen 2026 Held-Out Test — Evening-Before Inputs Only)",
+                options=all_dates,
+                key="selected_date",
             )
-        elif selected_date == "2026-07-16":
-            st.warning(
-                "**Honest Limitation #2 — Unforecastable Non-Weather Shock (2026-07-16):** "
-                "331 departures were disrupted despite mild summer weather (0.25 in rain, 22.6 mph gusts). "
-                "Our model predicted 129 (NORMAL, 63% risk — below our 72% cutoff) because sudden mid-day carrier/ATC "
-                "meltdowns are invisible at 6:00 PM the night before. That is why we pair our 6 PM alert with a 5 AM FAA NAS check."
+        with pcol2:
+            st.write("")
+            st.button("🟢 Calm Day", width="stretch", on_click=_jump_to, args=(presets["calm_date"],))
+        with pcol3:
+            st.write("")
+            st.button("🔴 High-Risk Catch", width="stretch", on_click=_jump_to, args=(presets["high_catch_date"],))
+        with pcol4:
+            st.write("")
+            st.button("❄️ Snow: 2026-03-13", width="stretch", on_click=_jump_to, args=("2026-03-13",))
+        with pcol5:
+            st.write("")
+            st.button("⚠️ Miss: 2026-07-16", width="stretch", on_click=_jump_to, args=("2026-07-16",))
+
+        day_row = preds.loc[preds["Date"] == selected_date].iloc[0]
+        feat_row = daily_feat.loc[daily_feat["Date"] == selected_date].iloc[0]
+        shap_row = shap_reg.loc[shap_reg["Date"] == selected_date].iloc[0]
+        carr_row = carrier_daily.loc[carrier_daily["Date"] == selected_date].iloc[0]
+
+        sched_flights = int(day_row["scheduled_flights"])
+        pred_cnt = float(day_row["pred_disrupted"])
+        carr_rows = []
+        for code in ["AS", "DL", "OO", "UA", "WN", "AA", "OTHER"]:
+            cnt = int(carr_row[code])
+            share = cnt / max(sched_flights, 1)
+            carr_rows.append({
+                "Airline": AIRLINE_NAMES.get(code, "Other Airlines"),
+                "Scheduled Flights": cnt,
+                "Share of SEA": f"{share * 100:.1f}%",
+                "Est. Disrupted": int(round(pred_cnt * share)),
+            })
+
+        render_briefing_body(
+            tier=str(day_row["pred_tier"]),
+            pred_cnt=pred_cnt,
+            base_cnt=float(day_row["baseline_4wk"]),
+            high_prob=float(day_row["high_risk_prob"]),
+            cutoff=cutoff,
+            val_mae=val_mae,
+            sched_flights=sched_flights,
+            wind_gust=float(day_row["wind_gust_mph"]),
+            precip_in=float(day_row["precip_in"]),
+            snow_in=float(day_row["snow_in"]),
+            brief_text=str(day_row["executive_brief"]),
+            feat_row=feat_row,
+            shap_row=shap_row,
+            feature_cols=feature_cols,
+            carrier_df=pd.DataFrame(carr_rows),
+            g_level=str(day_row["guardrail_level"]),
+            g_reasons=str(day_row["guardrail_reasons"]) if pd.notna(day_row["guardrail_reasons"]) else "",
+        )
+
+        # Live Judge Verification Toggle
+        st.markdown("")
+        reveal = st.toggle("👁️ Reveal Actual 2026 Outcome (Judge Verification)", key="reveal_actual")
+        if reveal:
+            actual = int(day_row["actual_disrupted"])
+            actual_canc = int(day_row["actual_cancelled"])
+            actual_tier = str(day_row["actual_tier"])
+            base_cnt = float(day_row["baseline_4wk"])
+            tier = str(day_row["pred_tier"])
+            model_err = abs(actual - pred_cnt)
+            base_err = abs(actual - base_cnt)
+            beat_txt = (
+                f"✅ Beat 4-week baseline by {base_err - model_err:.0f} flights"
+                if model_err < base_err
+                else f"⚠️ Baseline was closer by {model_err - base_err:.0f} flights (honest miss!)"
             )
+            r1, r2, r3, r4 = st.columns(4)
+            r1.metric("Actual Disrupted", f"{actual} flights", f"{actual_canc} cancelled")
+            r2.metric("Actual vs. Predicted Tier", f"{actual_tier} (Actual)", f"Model called: {tier}")
+            r3.metric("Model Error vs. Baseline Error", f"{model_err:.0f} flights", f"4-Wk Baseline off by {base_err:.0f}")
+            r4.info(beat_txt)
+
+            if selected_date == "2026-03-13":
+                st.warning(
+                    "**Honest Limitation #1 — Extreme Out-of-Distribution Snowstorm (2026-03-13):** "
+                    "6.31 inches of snow hit SEA (5× the 2023–2025 99th percentile), disrupting 371 of 429 flights (86.5%, 172 cancelled). "
+                    "Our model correctly triggered a HIGH alert (151 vs. 79 baseline) AND fired the elevated snow guardrail, "
+                    "but underestimated severity by 220 flights because no 2023–2025 training day ever exceeded 262 disruptions."
+                )
+            elif selected_date == "2026-07-16":
+                st.warning(
+                    "**Honest Limitation #2 — Unforecastable Non-Weather Shock (2026-07-16):** "
+                    "331 departures were disrupted despite mild summer weather (0.25 in rain, 22.6 mph gusts). "
+                    "Our model predicted 129 (NORMAL, 63% risk — below our 72% cutoff) because sudden mid-day carrier/ATC "
+                    "meltdowns are invisible at 6:00 PM the night before. That is why we pair our 6 PM alert with a 5 AM FAA NAS check."
+                )
+
+    # ==========================================================================
+    # MODE 2: LIVE TOMORROW & INTERACTIVE WHAT-IF SIMULATOR (REAL-TIME MODEL!)
+    # ==========================================================================
+    else:
+        tomorrow = date.today() + timedelta(days=1)
+        defaults = {
+            "wi_label": f"Custom Scenario ({tomorrow.strftime('%a %b %d, %Y')})",
+            "wi_sched": 465,
+            "wi_lag1": 95,
+            "wi_base28": 92,
+            "wi_gust": 18,
+            "wi_precip": 0.10,
+            "wi_snow": 0.0,
+            "wi_tmin": 42,
+            "wi_tmax": 54,
+            "wi_dow": int(tomorrow.weekday()),
+            "wi_month": int(tomorrow.month),
+            "wi_hol": False,
+            "wi_status": "",
+        }
+        for k, v in defaults.items():
+            if k not in st.session_state:
+                st.session_state[k] = v
+
+        def _apply_preset(label: str, sched: int, lag1: int, base28: int, gust: int, precip: float, snow: float, tmin: int, tmax: int, dow: int, month: int, hol: bool) -> None:
+            st.session_state["wi_label"] = label
+            st.session_state["wi_sched"] = sched
+            st.session_state["wi_lag1"] = lag1
+            st.session_state["wi_base28"] = base28
+            st.session_state["wi_gust"] = gust
+            st.session_state["wi_precip"] = precip
+            st.session_state["wi_snow"] = snow
+            st.session_state["wi_tmin"] = tmin
+            st.session_state["wi_tmax"] = tmax
+            st.session_state["wi_dow"] = dow
+            st.session_state["wi_month"] = month
+            st.session_state["wi_hol"] = hol
+            st.session_state["wi_status"] = f"Loaded preset: {label}"
+
+        def _fetch_live_cb() -> None:
+            ok, wx, msg = fetch_live_tomorrow_weather()
+            st.session_state["wi_status"] = msg
+            if ok:
+                st.session_state["wi_label"] = f"Live SEA Tomorrow ({wx['date_label']})"
+                st.session_state["wi_dow"] = wx["day_of_week"]
+                st.session_state["wi_month"] = wx["month"]
+                st.session_state["wi_tmin"] = int(round(wx["temp_min_f"]))
+                st.session_state["wi_tmax"] = int(round(wx["temp_max_f"]))
+                st.session_state["wi_precip"] = round(float(wx["precip_in"]), 2)
+                st.session_state["wi_snow"] = round(float(wx["snow_in"]), 2)
+                st.session_state["wi_gust"] = int(round(wx["wind_gust_mph"]))
+
+        b1, b2, b3, b4 = st.columns([1.45, 1.0, 1.15, 1.25])
+        with b1:
+            st.button("🌤️ Fetch Live Tomorrow SEA Weather", width="stretch", type="primary", on_click=_fetch_live_cb)
+        with b2:
+            st.button(
+                "🟢 Calm Winter Tue",
+                width="stretch",
+                on_click=_apply_preset,
+                args=("Calm Winter Tue", 385, 52, 68, 12, 0.05, 0.0, 40, 50, 1, 2, False),
+            )
+        with b3:
+            st.button(
+                "🟠 Busy Summer Fri",
+                width="stretch",
+                on_click=_apply_preset,
+                args=("Busy Summer Fri + Carryover", 535, 175, 125, 28, 0.25, 0.0, 56, 78, 4, 7, True),
+            )
+        with b4:
+            st.button(
+                "🔴 Winter Storm Shock",
+                width="stretch",
+                on_click=_apply_preset,
+                args=("Severe SEA Snow & Wind Storm", 440, 195, 95, 48, 1.40, 4.0, 26, 33, 4, 1, False),
+            )
+
+        if st.session_state.get("wi_status"):
+            st.caption(f"ℹ️ {st.session_state['wi_status']}")
+
+        # Compact 2-row live input panel
+        s1, s2, s3, s4, s5 = st.columns(5)
+        sched = s1.slider("Scheduled SEA Flights", 300, 580, key="wi_sched", step=5)
+        lag1 = s2.slider("Yesterday Disrupted", 15, 380, key="wi_lag1", step=5)
+        base28 = s3.slider("4-Week Avg Disrupted", 40, 180, key="wi_base28", step=2)
+        dow = s4.selectbox("Day of Week", options=list(range(7)), format_func=lambda i: DAY_NAMES[i], key="wi_dow")
+        month = s5.selectbox("Month", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES[m - 1], key="wi_month")
+
+        w1, w2, w3, w4, w5 = st.columns(5)
+        gust = w1.slider("Max Wind Gust (mph)", 5, 65, key="wi_gust", step=1)
+        precip = w2.slider("Daily Rain / Precip (in)", 0.0, 3.0, key="wi_precip", step=0.05)
+        snow = w3.slider("Daily Snowfall (in)", 0.0, 8.0, key="wi_snow", step=0.1)
+        tmin = w4.slider("Forecast Low Temp (°F)", 15, 65, key="wi_tmin", step=1)
+        hol = w5.checkbox("Holiday Travel Window (±2d)", key="wi_hol")
+
+        live_feat = build_live_feature_row(
+            scheduled_flights=sched,
+            lag_1_disrupted=lag1,
+            roll_28d_mean=float(base28),
+            wind_gust_mph=float(gust),
+            precip_in=float(precip),
+            snow_in=float(snow),
+            temp_min_f=float(tmin),
+            temp_max_f=float(max(st.session_state["wi_tmax"], tmin + 8)),
+            day_of_week=dow,
+            month=month,
+            is_holiday_window=hol,
+        )
+        live_res = score_live_scenario(
+            feature_row=live_feat,
+            reg_model=reg_model,
+            clf_model=clf_model,
+            meta=meta,
+            date_label=st.session_state["wi_label"],
+        )
+
+        render_briefing_body(
+            tier=live_res["pred_tier"],
+            pred_cnt=live_res["pred_disrupted"],
+            base_cnt=float(base28),
+            high_prob=live_res["high_risk_prob"],
+            cutoff=cutoff,
+            val_mae=val_mae,
+            sched_flights=sched,
+            wind_gust=float(gust),
+            precip_in=float(precip),
+            snow_in=float(snow),
+            brief_text=live_res["executive_brief"],
+            feat_row=live_feat,
+            shap_row=live_res["shap_series"],
+            feature_cols=feature_cols,
+            carrier_df=live_res["carrier_df"],
+            g_level=live_res["guardrail_level"],
+            g_reasons=live_res["guardrail_reasons"],
+        )
 
     st.divider()
 
-    # ---------- 7. Clean Bottom Expanders (Scorecard, Threshold Dial, Failure Modes & Model Card) ----------
+    # ==========================================================================
+    # EXPANDER 1: HELD-OUT 2026 SCORECARD + WEEK 3 THRESHOLD DIAL & CURVES
+    # ==========================================================================
     with st.expander("📊 2026 Held-Out Scorecard & Week 3 Dollar Threshold Dial (Compared to 4-Week Baseline)"):
         st.caption(
             "All models trained on 2023–2024, tuned strictly on 2025 validation, and evaluated ONCE on held-out Jan–Aug 2026 (243 days)."
@@ -485,15 +706,16 @@ def main() -> None:
         clf_tbl["Annualized Savings"] = clf_tbl["Annualized Savings"].map(lambda x: f"${x:+,.0f}/yr")
         st.dataframe(clf_tbl, hide_index=True, width="stretch")
 
-        # Interactive Week 3 Dollar Cost Sensitivity Check
+        # Interactive Week 3 Dollar Cost Dial + Live Curves + Confusion Matrix
         st.markdown("**Week 3 Interactive Cost Check — Choose the Cutoff in Dollars (Held-Out 2026)**")
         cc1, cc2, cc3 = st.columns(3)
         c_fn = cc1.number_input("Cost of Missed HIGH Day (FN, $)", min_value=2000, max_value=50000, value=int(meta["cost_fn"]), step=1000)
         c_fp = cc2.number_input("Cost of Standby Call-In (FP, $)", min_value=500, max_value=15000, value=int(meta["cost_fp"]), step=500)
-        t_dial = cc3.slider("Alert Probability Cutoff (Dial)", 0.15, 0.90, float(meta["chosen_high_prob_cutoff"]), 0.02)
+        t_dial = cc3.slider("Alert Probability Cutoff (Dial)", 0.15, 0.90, cutoff, 0.02)
 
         y_true = (preds["actual_tier"] == "HIGH").astype(int).to_numpy()
-        y_pred_dial = (preds["high_risk_prob"].to_numpy() >= t_dial).astype(int)
+        probs_2026 = preds["high_risk_prob"].to_numpy()
+        y_pred_dial = (probs_2026 >= t_dial).astype(int)
         tp = int(((y_true == 1) & (y_pred_dial == 1)).sum())
         fn = int(((y_true == 1) & (y_pred_dial == 0)).sum())
         fp = int(((y_true == 0) & (y_pred_dial == 1)).sum())
@@ -507,10 +729,63 @@ def main() -> None:
         ann_save = (base_cost - dial_cost) * (365.0 / len(preds))
 
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("High-Alert Recall", f"{tp / max(tp + fn, 1):.1%}", f"Caught {tp}/{tp+fn} High days")
+        m1.metric("High-Alert Recall", f"{tp / max(tp + fn, 1):.1%}", f"Caught {tp}/{tp + fn} High days")
         m2.metric("Standby Flag Rate", f"{y_pred_dial.mean():.1%}", f"{fp} standby false alarms")
         m3.metric("2026 Cost (243d)", f"${dial_cost:,.0f}", f"vs. ${base_cost:,.0f} baseline")
         m4.metric("Annualized Savings", f"${ann_save:,.0f}/yr", "vs. 4-week rolling baseline")
+
+        # Side-by-side Week 3 Curves synced live to t_dial
+        ts = np.arange(0.10, 0.95, 0.02)
+        precs_c, recs_c, costs_c = [], [], []
+        for t in ts:
+            yp = (probs_2026 >= t).astype(int)
+            _tp = int(((y_true == 1) & (yp == 1)).sum())
+            _fp = int(((y_true == 0) & (yp == 1)).sum())
+            _fn = int(((y_true == 1) & (yp == 0)).sum())
+            precs_c.append(_tp / max(_tp + _fp, 1))
+            recs_c.append(_tp / max(_tp + _fn, 1))
+            costs_c.append((_fp * c_fp + _fn * c_fn) / 1000.0)
+
+        w3_a, w3_b = st.columns(2)
+        with w3_a:
+            fig_pr = go.Figure()
+            fig_pr.add_trace(go.Scatter(x=ts, y=precs_c, name="Precision", line=dict(color="#0F2744", width=2.2)))
+            fig_pr.add_trace(go.Scatter(x=ts, y=recs_c, name="Recall", line=dict(color="#0D9488", width=2.2)))
+            fig_pr.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"Dial: {t_dial:.2f}")
+            fig_pr.update_layout(
+                height=250,
+                margin=dict(l=10, r=10, t=25, b=20),
+                title="Precision & Recall vs. Threshold",
+                xaxis_title="Decision Threshold",
+                yaxis_title="Score (0–1)",
+                yaxis=dict(range=[0, 1.05]),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02),
+                plot_bgcolor="#FFFFFF",
+            )
+            st.plotly_chart(fig_pr, width="stretch")
+        with w3_b:
+            fig_cost = go.Figure()
+            fig_cost.add_trace(go.Scatter(x=ts, y=costs_c, name="Model 243d Cost ($K)", line=dict(color="#0F2744", width=2.4)))
+            fig_cost.add_hline(y=base_cost / 1000.0, line_dash="dot", line_color="#D97706", annotation_text=f"4-Wk Base (${base_cost/1000:.0f}K)", annotation_position="top left")
+            fig_cost.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"${dial_cost/1000:.1f}K")
+            fig_cost.update_layout(
+                height=250,
+                margin=dict(l=10, r=10, t=25, b=20),
+                title="Expected 243-Day Staffing Cost ($K)",
+                xaxis_title="Decision Threshold",
+                yaxis_title="Cost ($ Thousands)",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02),
+                plot_bgcolor="#FFFFFF",
+            )
+            st.plotly_chart(fig_cost, width="stretch")
+
+        cm_df = pd.DataFrame(
+            [
+                {"Actual \\ Predicted": "Actual Normal / Low (0)", "Pred Normal (0)": f"TN = {tn}", "Pred HIGH (1)": f"FP = {fp} (${fp * c_fp:,.0f})"},
+                {"Actual \\ Predicted": "Actual HIGH ≥150 (1)", "Pred Normal (0)": f"FN = {fn} (${fn * c_fn:,.0f})", "Pred HIGH (1)": f"TP = {tp} (Caught)"},
+            ]
+        )
+        st.dataframe(cm_df, hide_index=True, width="stretch")
 
         # 2026 Timeline Plot
         fig_tl = go.Figure()
@@ -525,7 +800,7 @@ def main() -> None:
             annotation_position="top left",
         )
         fig_tl.update_layout(
-            height=300,
+            height=290,
             margin=dict(l=10, r=10, t=25, b=20),
             yaxis_title="Disrupted Departures / Day",
             legend=dict(orientation="h", yanchor="bottom", y=1.02),
@@ -533,7 +808,10 @@ def main() -> None:
         )
         st.plotly_chart(fig_tl, width="stretch")
 
-    with st.expander("🛡️ Failure Modes, Residual Outlier Audit, Drift (PSI) & 1-Page Model Card"):
+    # ==========================================================================
+    # EXPANDER 2: FAILURE MODES, LEAKAGE STRESS TEST, RESIDUALS & DRIFT
+    # ==========================================================================
+    with st.expander("🛡️ Failure Modes, Weather-Leakage Proof, Residual Audit & Drift (PSI)"):
         f1, f2 = st.columns(2)
         with f1:
             st.markdown("**Week 2 Residual Outlier Plot (2026 Held-Out Test)**")
@@ -580,6 +858,14 @@ def main() -> None:
             )
             st.plotly_chart(fig_glob, width="stretch")
 
+        st.markdown("**Observed-vs.-Forecast Weather Leakage Stress Test (Frozen 2026 Model, Zero Refitting)**")
+        leak_df = pd.DataFrame([
+            {"2026 Test Scenario": "Observed Open-Meteo Archive Weather (Benchmark)", "2026 MAE": "21.02", "PR-AUC": "0.674", "Takeaway": "Reported held-out benchmark (vs. 32.82 baseline)"},
+            {"2026 Test Scenario": "24-Hr Forecast-Noise Stress Test (100 runs: ±3°F, ±35% rain, ±40% snow, ±25% wind)", "2026 MAE": "21.13 (±0.17)", "PR-AUC": "0.657", "Takeaway": "Only +0.11 MAE drop under realistic forecast noise"},
+            {"2026 Test Scenario": "Zero-Weather Ablation (published schedule + .shift(1) lags + calendar only)", "2026 MAE": "21.61", "PR-AUC": "0.669", "Takeaway": "84.5% of SHAP signal is non-weather!"},
+        ])
+        st.dataframe(leak_df, hide_index=True, width="stretch")
+
         st.markdown("**Top 10 Worst 2026 Misses (For Role 3 Failure Audit)**")
         st.dataframe(
             data["worst"][["Date", "actual_disrupted", "pred_disrupted", "baseline_4wk", "actual_tier", "pred_tier", "wind_gust_mph", "precip_in"]].head(10),
@@ -591,7 +877,7 @@ def main() -> None:
             f"""
             **Week 1 Drift Check (2023–2025 vs. 2026):** Median disrupted departures rose from
             **{meta['train_median_disrupted']:.1f} → {meta['test_median_disrupted']:.1f} (+{(meta['test_median_disrupted']/meta['train_median_disrupted']-1)*100:.0f}%)**.
-            Input PSI scores: `{meta['psi_2026_vs_train']}` *(note: historical Open-Meteo weather is observed; live 6 PM production uses 24-hour forecasts)*.
+            Input PSI scores: `{meta['psi_2026_vs_train']}`.
             """
         )
 

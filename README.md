@@ -3,6 +3,8 @@
 **BUS AN 517 · ML/AI Methods & Applications · Team 20**
 *Prince Ovbiebo, Alex Sun, Emily Han, Suzy Lin, July Chen*
 
+**Live Interactive App:** https://seatac-tomorrow-hvxvxzt8aidltcu3dpkzfw.streamlit.app/
+
 Every evening at **6:00 PM**, **Sea-Tac Tomorrow** forecasts how many Seattle-Tacoma International Airport (`SEA`) departures will leave **15+ minutes late or be cancelled** the next day and turns that forecast into a cost-calibrated **LOW / NORMAL / HIGH** staffing alert backed by a plain-English driver brief and a **Confirm First** human-in-the-loop guardrail.
 
 ---
