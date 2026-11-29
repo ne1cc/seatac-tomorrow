@@ -864,13 +864,14 @@ def main() -> None:
             )
             st.plotly_chart(fig_glob, width="stretch")
 
-        st.markdown("**Automated Anti-Leakage Audit & 24-Hr Weather Stress Test (`src/leakage_audit.py`)**")
+        st.markdown("**Automated Anti-Leakage Audit, 24-Hr Weather & 6:00 PM `lag_1` Stress Tests (`src/leakage_audit.py`)**")
         if data["leak_audit_meta"] is not None:
             lm = data["leak_audit_meta"]
             st.success(
                 f"✅ **Anti-Leakage Audit: {lm['checks_passed']}/{lm['checks_total']} Automated Checks Passed** — "
                 "Perturbation lag isolation (`.shift(1)` proven bit-for-bit), zero post-hoc target columns, "
-                "strict chronological `2023–2024 / 2025 / 2026` splits, and 24-hr forecast-noise robustness."
+                "strict chronological `2023–2024 / 2025 / 2026` splits, 24-hr weather forecast-noise, "
+                "and 6:00 PM intraday `lag_1` cutoff robustness."
             )
         if data["leak_audit_df"] is not None:
             leak_df = data["leak_audit_df"][["scenario", "mae_display", "pr_auc", "recall", "takeaway"]].rename(

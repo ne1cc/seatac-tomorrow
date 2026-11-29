@@ -44,7 +44,7 @@ The Streamlit app reads precomputed artifacts under `artifacts/` and runs **100%
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Verifies perturbation lag isolation (`.shift(1)`), zero post-hoc target columns, strict chronological splits, 100-run 24-hour forecast-noise stress testing (`MAE 21.02 → 21.13`), and zero-weather ablation (`MAE 21.61`).
+Verifies perturbation lag isolation (`.shift(1)`), zero post-hoc target columns, strict chronological splits, 100-run 24-hour weather forecast-noise stress testing (`MAE 21.02 → 21.13`), zero-weather ablation (`MAE 21.61`), and 6:00 PM intraday `lag_1` cutoff + combined proxy stress testing (`MAE 22.74`, `PR-AUC 0.586`). See [`docs/LEAKAGE_REPORT.md`](docs/LEAKAGE_REPORT.md) for the complete technical audit.
 
 ---
 
@@ -55,8 +55,12 @@ Verifies perturbation lag isolation (`.shift(1)`), zero post-hoc target columns,
 ├── src/
 │   ├── data.py                       # BTS flight aggregation + Open-Meteo weather cache + .shift(1) features
 │   ├── train.py                      # Temporal train/val/2026-test pipeline, cost cutoff tuning & SHAP
-│   └── brief.py                      # Deterministic SHAP-to-English 1-sentence brief & HITL guardrails
-├── artifacts/                        # Frozen trained models, 2026 predictions, scorecard & SHAP CSVs
+│   ├── brief.py                      # Deterministic SHAP-to-English 1-sentence brief & HITL guardrails
+│   ├── live.py                       # Real-time Ridge/LogReg inference, live Open-Meteo fetch & linear SHAP
+│   └── leakage_audit.py              # Reproducible 5-check anti-leakage engine & Monte Carlo stress tests
+├── tests/test_leakage.py             # 5 automated anti-leakage unit tests
+├── docs/LEAKAGE_REPORT.md            # Graduate-level Data Leakage Technical Audit & Vulnerability Report
+├── artifacts/                        # Frozen trained models, 2026 predictions, scorecard, SHAP & audit CSVs
 ├── data/sea_weather_daily.csv        # Cached Open-Meteo daily SEA weather (2023–2026)
 ├── sea_tac_tomorrow_analysis.ipynb   # Readable W1–W4 style walkthrough notebook
 ├── MODEL_CARD.md                     # 1-page Responsible Deployment Model Card
