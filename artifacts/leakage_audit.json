@@ -1,0 +1,50 @@
+{
+  "checks_passed": 5,
+  "checks_total": 5,
+  "checks": {
+    "perturbation_lag_isolation": true,
+    "zero_posthoc_target_columns": true,
+    "strict_temporal_split": true,
+    "forecast_noise_robustness": true,
+    "lag1_6pm_cutoff_robustness": true
+  },
+  "hygiene": {
+    "train_range": "2023-01-29 -> 2024-12-31 (703d)",
+    "val_range": "2025-01-01 -> 2025-12-31 (365d)",
+    "test_range": "2026-01-01 -> 2026-08-31 (243d)",
+    "forbidden_cols_found": 0
+  },
+  "weather_sensitivity": {
+    "baseline_4wk_mae": 32.82,
+    "observed_mae": 21.02,
+    "noisy_forecast_mae": 21.13,
+    "noisy_forecast_mae_sd": 0.17,
+    "noisy_forecast_mae_delta": 0.11,
+    "noisy_forecast_pr_auc": 0.657,
+    "noisy_forecast_recall": 0.626,
+    "zero_weather_mae": 21.61,
+    "zero_weather_pr_auc": 0.669,
+    "weather_shap_share": 0.1551,
+    "non_weather_shap_share": 0.8449,
+    "n_monte_carlo_runs": 100,
+    "seed": 42
+  },
+  "lag1_cutoff_sensitivity": {
+    "lag1_cutoff_mae": 22.71,
+    "lag1_cutoff_mae_sd": 0.59,
+    "lag1_cutoff_mae_delta": 1.69,
+    "lag1_cutoff_pr_auc": 0.588,
+    "lag1_cutoff_recall": 0.598,
+    "combined_6pm_mae": 22.74,
+    "combined_6pm_mae_sd": 0.57,
+    "combined_6pm_mae_delta": 1.72,
+    "combined_6pm_pr_auc": 0.586,
+    "combined_6pm_recall": 0.607,
+    "lag1_ablated_mae": 26.76,
+    "lag1_ablated_pr_auc": 0.469,
+    "lag1_ablated_recall": 0.467,
+    "lag1_shap_share": 0.222,
+    "n_monte_carlo_runs": 100,
+    "seed": 42
+  }
+}
