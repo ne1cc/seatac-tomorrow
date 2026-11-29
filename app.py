@@ -161,6 +161,10 @@ def load_artifacts() -> dict:
     shap_reg = pd.read_csv(ARTIFACTS_DIR / "shap_reg_2026.csv")
     daily_feat = pd.read_csv(ARTIFACTS_DIR / "daily_features.csv")
     carrier_daily = pd.read_csv(ARTIFACTS_DIR / "carrier_daily.csv")
+    leak_csv_path = ARTIFACTS_DIR / "leakage_audit.csv"
+    leak_json_path = ARTIFACTS_DIR / "leakage_audit.json"
+    leak_audit_df = pd.read_csv(leak_csv_path) if leak_csv_path.exists() else None
+    leak_audit_meta = json.loads(leak_json_path.read_text()) if leak_json_path.exists() else None
     return {
         "meta": meta,
         "preds": preds,
@@ -169,6 +173,8 @@ def load_artifacts() -> dict:
         "shap_reg": shap_reg,
         "daily_feat": daily_feat,
         "carrier_daily": carrier_daily,
+        "leak_audit_df": leak_audit_df,
+        "leak_audit_meta": leak_audit_meta,
     }
 
 
@@ -858,12 +864,30 @@ def main() -> None:
             )
             st.plotly_chart(fig_glob, width="stretch")
 
-        st.markdown("**Observed-vs.-Forecast Weather Leakage Stress Test (Frozen 2026 Model, Zero Refitting)**")
-        leak_df = pd.DataFrame([
-            {"2026 Test Scenario": "Observed Open-Meteo Archive Weather (Benchmark)", "2026 MAE": "21.02", "PR-AUC": "0.674", "Takeaway": "Reported held-out benchmark (vs. 32.82 baseline)"},
-            {"2026 Test Scenario": "24-Hr Forecast-Noise Stress Test (100 runs: ±3°F, ±35% rain, ±40% snow, ±25% wind)", "2026 MAE": "21.13 (±0.17)", "PR-AUC": "0.657", "Takeaway": "Only +0.11 MAE drop under realistic forecast noise"},
-            {"2026 Test Scenario": "Zero-Weather Ablation (published schedule + .shift(1) lags + calendar only)", "2026 MAE": "21.61", "PR-AUC": "0.669", "Takeaway": "84.5% of SHAP signal is non-weather!"},
-        ])
+        st.markdown("**Automated Anti-Leakage Audit & 24-Hr Weather Stress Test (`src/leakage_audit.py`)**")
+        if data["leak_audit_meta"] is not None:
+            lm = data["leak_audit_meta"]
+            st.success(
+                f"✅ **Anti-Leakage Audit: {lm['checks_passed']}/{lm['checks_total']} Automated Checks Passed** — "
+                "Perturbation lag isolation (`.shift(1)` proven bit-for-bit), zero post-hoc target columns, "
+                "strict chronological `2023–2024 / 2025 / 2026` splits, and 24-hr forecast-noise robustness."
+            )
+        if data["leak_audit_df"] is not None:
+            leak_df = data["leak_audit_df"][["scenario", "mae_display", "pr_auc", "recall", "takeaway"]].rename(
+                columns={
+                    "scenario": "2026 Test Scenario",
+                    "mae_display": "2026 MAE",
+                    "pr_auc": "PR-AUC",
+                    "recall": "Recall",
+                    "takeaway": "Takeaway",
+                }
+            )
+            leak_df["PR-AUC"] = leak_df["PR-AUC"].map(lambda x: f"{x:.3f}")
+            leak_df["Recall"] = leak_df["Recall"].map(lambda x: f"{x * 100:.1f}%")
+        else:
+            leak_df = pd.DataFrame([
+                {"2026 Test Scenario": "Run `python -m src.leakage_audit` to generate artifacts/leakage_audit.csv", "2026 MAE": "—", "PR-AUC": "—", "Recall": "—", "Takeaway": "Missing audit artifact"}
+            ])
         st.dataframe(leak_df, hide_index=True, width="stretch")
 
         st.markdown("**Top 10 Worst 2026 Misses (For Role 3 Failure Audit)**")

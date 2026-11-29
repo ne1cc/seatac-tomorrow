@@ -37,6 +37,15 @@ streamlit run app.py
 
 The Streamlit app reads precomputed artifacts under `artifacts/` and runs **100% offline** in `<1 second`.
 
+### Verify Anti-Leakage Guarantees (Automated Audit & Tests)
+
+```bash
+.venv/bin/python -m src.leakage_audit
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+Verifies perturbation lag isolation (`.shift(1)`), zero post-hoc target columns, strict chronological splits, 100-run 24-hour forecast-noise stress testing (`MAE 21.02 → 21.13`), and zero-weather ablation (`MAE 21.61`).
+
 ---
 
 ## Project Structure

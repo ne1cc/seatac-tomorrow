@@ -1,0 +1,4 @@
+scenario,mae,mae_sd,mae_display,pr_auc,recall,takeaway
+Observed Open-Meteo Archive Weather (Benchmark),21.02,0.0,21.02,0.674,0.622,Reported held-out benchmark (vs. 32.82 4-wk baseline)
+"24-Hr Forecast-Noise Stress Test (100 runs: ±3°F, ±35% rain, ±40% snow, ±25% wind)",21.13,0.17,21.13 (±0.17),0.657,0.626,Only +0.11 MAE shift under realistic forecast noise
+Zero-Weather Ablation (published schedule + .shift(1) lags + calendar only),21.61,0.0,21.61,0.669,0.622,84.5% of SHAP signal is non-weather; still −34% vs. baseline
