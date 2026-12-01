@@ -21,7 +21,7 @@
   - **Train:** `2023-01-29` → `2024-12-31` (`703` days, `7.8%` High rate)
   - **Validation (model & cost-cutoff tuning):** `2025-01-01` → `2025-12-31` (`365` days, `15.3%` High rate)
   - **Held-Out Test (evaluated ONCE):** `2026-01-01` → `2026-08-31` (`243` days, `18.5%` High rate)
-- **Zero-Leakage Guarantee:** Every lagged/rolling flight feature uses `.shift(1)` (verified by unit assertion). Only evening-before schedule, calendar, lag, and daily weather inputs enter the model.
+- **Zero-Leakage Guarantee:** Every lagged/rolling flight feature uses `.shift(1)` (proven bit-for-bit via `+999` perturbation testing; `5/5` automated checks pass in `tests/test_leakage.py`), `StandardScaler` fits strictly inside training pipelines, and only evening-before schedule, calendar, lag, and daily weather inputs enter the model. Full audit in `docs/LEAKAGE_REPORT.md`.
 
 ## 3. Held-Out 2026 Performance (*"Compared to What?"*)
 
@@ -29,23 +29,24 @@
 |---|---|---|---|
 | **Count Forecast** | **Ridge (Selected)** | **MAE `21.0` flights** (`RMSE 31.6`, `R² 0.62`) | Beats 4-wk baseline (`MAE 32.8`, `RMSE 44.8`, `R² 0.23`) by **−36% MAE** |
 | **Count Forecast** | Random Forest / XGBoost | MAE `21.2` / `21.5` (`R² 0.59` / `0.57`) | Simple Ridge wins by ~0.2–0.5 flights and extrapolates cleaner under 2026 upward drift |
-| **High Alert (`≥150`)** | **Logistic Regression (Selected, cutoff `0.72`)** | **PR-AUC `0.674`** (3.6× base rate `0.185`), **Recall `62.2%`** (28/45), Precision `54.9%`, Flag Rate `21.0%` | **2.3× higher recall** than 4-wk baseline (`26.7%`); cuts 243-day staffing cost from `$436,000` → **`$261,500`** (**`~$262k/yr` annualized savings** at `$12k FN / $2.5k FP`) |
+| **High Alert (`≥150`)** | **Logistic Regression (Selected, cutoff `0.72`)** | **PR-AUC `0.674`** (3.6× base rate `0.185`), **Recall `62.2%`** (28/45), Precision `54.9%`, Flag Rate `21.0%` | Beats 2025-tuned 127-flight rule (`55.6%` recall, `28.8%` flags, `45 FP`) on both false alarms (`23 vs. 45`) and misses (`17 vs. 20`); cuts 243d cost from `$415,000` → **`$331,500`** (**`~$125,422/yr` net savings**, `~15× net ROI` on `$7.8k` Yr-1 cost, paying `$2.5k` on all standby calls) |
 | **High Alert (`≥150`)** | Always-Normal (No Alerts) | Accuracy `81.5%`, **Recall `0.0%`** | Classic Week 3 accuracy illusion — misses all 45 High days (`$540,000` cost) |
-| **High Alert (`≥150`)** | XGBoost (cutoff `0.62`) | PR-AUC `0.638`, Recall `77.8%`, Flag Rate `26.3%` | Lower cost (`$192.5k`) **only if** ops can staff standby crews >26% of days (Week 3 Cost vs. Capacity tension!) |
+| **High Alert (`≥150`)** | XGBoost (cutoff `0.62`) | PR-AUC `0.638`, Recall `77.8%`, Flag Rate `26.3%` | Lower cost (`$280,000`, `~$203k/yr` saved) **only if** ops can staff standby crews >26% of days (Week 3 Cost vs. Capacity tension!) |
 
 ## 4. Known Failure Modes & Real 2026 Examples
 1. **Extreme Out-of-Distribution Snowstorm (`2026-03-13`):** `6.31 in` of snow hit SEA (5.4× the 2023–2025 99th percentile of `1.17 in`), disrupting `371` of `429` departures (`86.5%`) with `172` cancellations — far above the worst day in 2023–2025 training (`262`). Our model correctly flagged `HIGH` (`151` vs. `79` baseline) and fired the automated snow guardrail, but underestimated severity by `220` flights. *(Role 3: add 1-sentence news/operations context.)*
-2. **Sudden Non-Weather / Mid-Day Shocks (`2026-07-16` & `2026-08-24`):** `331` disrupted on `2026-07-16` (light rain `0.25 in`, moderate wind `22.6 mph`) and `234` disrupted on `2026-08-24` (`0.00 in` rain). Model called `NORMAL` (`129` and `127`) because sudden carrier IT outages, crew shortages, or national ATC ground stops are invisible at 6:00 PM the night before.
+2. **Sudden Non-Weather / Mid-Day Shocks (`2026-07-16` & `2026-08-24`):** `331` disrupted on `2026-07-16` (light rain `0.25 in`, moderate wind `22.6 mph`) and `234` disrupted on `2026-08-24` (`0.00 in` rain). Model called `NORMAL` (`129` and `127`); BTS cause-code audit verifies **2 Alaska IT outages** alongside cascading late-aircraft delays, which are invisible at 6:00 PM the night before.
 3. **Extreme Wind Non-Linearity (`2026-03-11`):** `156` disrupted during `57.3 mph` wind gusts + `1.06 in` rain; linear Ridge underpredicted (`74.4`), **but** our automated Out-of-Range Guardrail fired because `57.3 mph` exceeds the 2023–2025 99th percentile.
-4. **Observed vs. Forecast Weather Gap & Baseline Drift:** Historical weather from Open-Meteo Archive is *observed* daily weather, whereas live 6 PM operations rely on 24-hour forecasts. To verify our lift is not a weather-leakage artifact, we ran two diagnostics directly on the frozen 2026 test set (no refitting):
+4. **Operational 6:00 PM Proxy Gaps (Observed Weather & Full-Day `lag_1`) + Independent `D-2` Replication:** Historical weather from Open-Meteo Archive is *observed* daily weather, and date-stamped BTS `lag_1` reflects full-day `t−1` totals rather than ~75–80% completed by 6:00 PM. To verify our lift is not a leakage artifact, we ran zero-refit Monte Carlo stress tests directly on the frozen 2026 test set (`src/leakage_audit.py`), and an independent `D-2`-only Ridge pipeline (retrained dropping day `t−1` completely) confirmed **`MAE 23.5 vs. 33.4`** (`~30%` better):
 
-| 2026 Weather Sensitivity Check (243 Days) | MAE (vs. `32.8` Baseline) | High-Alert PR-AUC (vs. `0.185` Base) | Takeaway |
+| 2026 Operational Proxy Sensitivity Check (243 Days) | MAE (vs. `32.8` Baseline) | High-Alert PR-AUC (vs. `0.185` Base) | Takeaway |
 |---|---:|---:|---|
-| **Observed Weather (Reported Benchmark)** | **21.02** | **0.674** | Full evening-before feature set |
-| **24-Hr Forecast-Noise Stress Test** *(100 runs: ±3°F temp, ±35% rain, ±40% snow, ±25% wind)* | **21.13** *(±0.17)* | **0.657** *(62.6% recall)* | Only `+0.11` flight MAE drop under realistic forecast error |
-| **Zero-Weather Ablation** *(schedule + `.shift(1)` lags + calendar only)* | **21.61** | **0.669** | Still beats 4-week baseline by **−34%**; **84.5%** of SHAP signal is non-weather |
+| **Observed Archive Benchmark** | **21.02** | **0.674** | Full evening-before feature set (`−36%` MAE vs. baseline) |
+| **24-Hr Weather Forecast Noise** *(100 runs: ±3°F, ±35% rain, ±40% snow, ±25% wind)* | **21.13** *(±0.17)* | **0.657** *(62.6% recall)* | Only `+0.11` flight MAE shift; weather is `15.5%` of `|SHAP|` |
+| **Zero-Weather Ablation** *(schedule + `.shift(1)` lags + calendar only)* | **21.61** | **0.669** | Still beats 4-week baseline by **−34%**; **84.5%** of `|SHAP|` is non-weather |
+| **Combined 6:00 PM Proxy Noise** *(Weather Forecast + ±20% `lag_1` cutoff noise)* | **22.74** *(±0.57)* | **0.586** *(60.7% recall)* | Conservative worst-case 6 PM bound — still **−31%** vs. baseline (`3.2×` base PR-AUC) |
 
-   - *Production Pilot Fix:* During a 30-day SEA shadow-mode pilot, log real 6:00 PM NWS/Open-Meteo 24-hour forecasts daily and retrain on true logged day-ahead forecasts before full rollout.
+   - *Production Pilot Fix:* During a 30-day SEA shadow-mode pilot, log true **6:00 PM partial-day counts (`disrupted_as_of_1800`)** (#1 priority: `lag_1` = `22.2%` of `|SHAP|`) and live **6:00 PM NWS/Open-Meteo 24-hour forecasts** daily, then retrain before full rollout.
    - *Drift:* Median daily disruptions rose `+15%` from `83.5` (`2023–2025`) to `96.0` (`2026`), while input PSI remained low (`0.045–0.090`).
 
 ## 5. Stakeholder Harms

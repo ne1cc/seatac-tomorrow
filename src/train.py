@@ -88,17 +88,20 @@ def classification_cost_metrics(
     threshold: float,
     cost_fn: float = COST_FN,
     cost_fp: float = COST_FP,
+    include_tp_cost: bool = True,
 ) -> dict[str, Any]:
     """
     Compute imbalanced classification metrics and expected dollar cost at one threshold.
 
     Contract:
         - Unpacks confusion_matrix(..., labels=[0, 1]).ravel() strictly as tn, fp, fn, tp.
+        - When include_tp_cost=True, charges cost_fp on every standby call (fp + tp).
         - Returns dict with pr_auc, roc_auc, recall, precision, flag_rate, tn/fp/fn/tp, total_cost.
     """
     y_pred = (y_prob >= threshold).astype(int)
     tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
-    total_cost = float(fp * cost_fp + fn * cost_fn)
+    standby_calls = (fp + tp) if include_tp_cost else fp
+    total_cost = float(standby_calls * cost_fp + fn * cost_fn)
     return {
         "threshold": round(float(threshold), 3),
         "pr_auc": float(average_precision_score(y_true, y_prob)),
@@ -115,12 +118,48 @@ def classification_cost_metrics(
     }
 
 
+def tune_baseline_rule(
+    val_roll_28d: np.ndarray,
+    y_val: np.ndarray,
+    cost_fn: float = COST_FN,
+    cost_fp: float = COST_FP,
+    max_flag_rate: float = MAX_HIGH_RATE,
+    include_tp_cost: bool = True,
+) -> dict[str, Any]:
+    """
+    Tune the 4-week rolling baseline flight cutoff on 2025 validation identically to ML cutoffs.
+
+    Contract:
+        - Searches integer flight thresholds 60..200 subject to flag_rate <= max_flag_rate.
+        - Ensures a fair "Compared to what?" baseline on held-out 2026.
+    """
+    candidates = []
+    for k in range(60, 201):
+        y_pred = (val_roll_28d >= k).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_val, y_pred, labels=[0, 1]).ravel()
+        standby_calls = (fp + tp) if include_tp_cost else fp
+        total_cost = float(standby_calls * cost_fp + fn * cost_fn)
+        candidates.append({
+            "cutoff": int(k),
+            "flag_rate": float(y_pred.mean()),
+            "tn": int(tn),
+            "fp": int(fp),
+            "fn": int(fn),
+            "tp": int(tp),
+            "total_cost": total_cost,
+        })
+    feasible = [c for c in candidates if c["flag_rate"] <= max_flag_rate and c["tp"] > 0]
+    pool = feasible if feasible else candidates
+    return min(pool, key=lambda c: (c["total_cost"], -c["tp"]))
+
+
 def tune_cost_threshold(
     y_val: np.ndarray,
     val_prob: np.ndarray,
     cost_fn: float = COST_FN,
     cost_fp: float = COST_FP,
     max_flag_rate: float = MAX_HIGH_RATE,
+    include_tp_cost: bool = True,
 ) -> dict[str, Any]:
     """
     Choose the High-Alert cutoff strictly on 2025 validation minimizing dollar cost
@@ -133,7 +172,7 @@ def tune_cost_threshold(
     """
     candidates = []
     for t in np.arange(0.05, 0.96, 0.01):
-        m = classification_cost_metrics(y_val, val_prob, float(t), cost_fn, cost_fp)
+        m = classification_cost_metrics(y_val, val_prob, float(t), cost_fn, cost_fp, include_tp_cost)
         candidates.append(m)
 
     feasible = [c for c in candidates if c["flag_rate"] <= max_flag_rate and c["tp"] > 0]
@@ -277,17 +316,18 @@ def train_and_evaluate(val_only: bool = False) -> dict[str, Any]:
         "XGBoost": xgb_clf,
     }
 
-    # Evaluate baseline rules on 2025 val ("Compared to what?")
+    # Evaluate baseline rules on 2025 val ("Compared to what?") — tune 4-wk rule identically on 2025!
     val_always_normal_cost = float((y_val_clf == 1).sum() * COST_FN)
-    val_base4wk_pred = (val_df["roll_28d_mean"].to_numpy() >= HIGH_THRESHOLD).astype(int)
-    b_tn, b_fp, b_fn, b_tp = confusion_matrix(y_val_clf, val_base4wk_pred, labels=[0, 1]).ravel()
-    val_base4wk_cost = float(b_fp * COST_FP + b_fn * COST_FN)
+    val_base_tuned = tune_baseline_rule(val_df["roll_28d_mean"].to_numpy(), y_val_clf)
+    baseline_rule_cutoff = val_base_tuned["cutoff"]
+    val_base4wk_pred = (val_df["roll_28d_mean"].to_numpy() >= baseline_rule_cutoff).astype(int)
+    val_base4wk_cost = val_base_tuned["total_cost"]
 
     val_clf_rows = [{
         "model": "Baseline_4Wk_Rule",
         "val_pr_auc": float(y_val_clf.mean()),
         "val_roc_auc": 0.50,
-        "tuned_thresh": HIGH_THRESHOLD,
+        "tuned_thresh": baseline_rule_cutoff,
         "val_recall": float(recall_score(y_val_clf, val_base4wk_pred, zero_division=0)),
         "val_precision": float(precision_score(y_val_clf, val_base4wk_pred, zero_division=0)),
         "val_flag_rate": float(val_base4wk_pred.mean()),
@@ -335,9 +375,9 @@ def train_and_evaluate(val_only: bool = False) -> dict[str, Any]:
 
     # 5. Evaluate ONCE on held-out 2026 test set (243 days) — zero refitting or retuning!
     test_base_pred_reg = test_df["roll_28d_mean"].to_numpy()
-    test_base_pred_clf = (test_base_pred_reg >= HIGH_THRESHOLD).astype(int)
+    test_base_pred_clf = (test_base_pred_reg >= baseline_rule_cutoff).astype(int)
     bt_tn, bt_fp, bt_fn, bt_tp = confusion_matrix(y_test_clf, test_base_pred_clf, labels=[0, 1]).ravel()
-    test_base_cost = float(bt_fp * COST_FP + bt_fn * COST_FN)
+    test_base_cost = float((bt_fp + bt_tp) * COST_FP + bt_fn * COST_FN)
     test_always_normal_cost = float((y_test_clf == 1).sum() * COST_FN)
     annualize_factor = 365.0 / len(test_df)
 
@@ -391,7 +431,7 @@ def train_and_evaluate(val_only: bool = False) -> dict[str, Any]:
         "test_flag_rate": float(test_base_pred_clf.mean()),
         "test_cost_243d": test_base_cost,
         "annualized_savings_vs_base": 0.0,
-        "notes": f"TN={bt_tn} FP={bt_fp} FN={bt_fn} TP={bt_tp} (Base rate {y_test_clf.mean():.1%})",
+        "notes": f"2025-tuned >={baseline_rule_cutoff} rule · TN={bt_tn} FP={bt_fp} FN={bt_fn} TP={bt_tp} (All calls paid)",
     })
     summary_rows.append({
         "track": "HighAlert_Clf",
@@ -585,6 +625,8 @@ def train_and_evaluate(val_only: bool = False) -> dict[str, Any]:
         "chosen_high_prob_cutoff": round(float(chosen_threshold), 3),
         "low_threshold_flights": LOW_THRESHOLD,
         "high_threshold_flights": HIGH_THRESHOLD,
+        "baseline_rule_cutoff": baseline_rule_cutoff,
+        "include_tp_cost": True,
         "cost_fn": COST_FN,
         "cost_fp": COST_FP,
         "max_high_rate_cap": MAX_HIGH_RATE,
