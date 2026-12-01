@@ -16,7 +16,7 @@ Trained strictly on `2023–2024` (`703` days), tuned strictly on `2025` validat
 | Track | Model | Held-Out 2026 Performance | vs. 4-Week Rolling Baseline |
 |---|---|---|---|
 | **Disrupted Count** | **Ridge (Selected)** | **MAE `21.02`**, RMSE `31.65`, R² `0.62` | **−36% MAE** vs. `32.82` baseline (beats RF `21.25` & XGBoost `21.51`) |
-| **High Alert (`≥150`)** | **Logistic Regression (Selected, cutoff `0.72`)** | **PR-AUC `0.674`** (3.6× base rate `0.185`), **Recall `62.2%`**, Flag Rate `21.0%` | **2.3× recall** vs. baseline (`26.7%`); **`~$262k/yr` annualized staffing savings** (`$12k FN` / `$2.5k FP`) |
+| **High Alert (`≥150`)** | **Logistic Regression (Selected, cutoff `0.72`)** | **PR-AUC `0.674`** (3.6× base rate `0.185`), **Recall `62.2%`**, Flag Rate `21.0%` | Beats 2025-tuned 127-flight rule on false alarms (`23 vs. 45`) & misses (`17 vs. 20`); **`~$125k/yr` net staffing savings** (all standby calls paid at `$2.5k`, `$12k FN`) |
 | **Leakage Stress Test** | 24-Hr Forecast Noise (100 runs) | **MAE `21.13`** (±0.17), PR-AUC `0.657` | Only `+0.11` flight shift; **84.5%** of signal is schedule + `.shift(1)` carryover |
 
 ---

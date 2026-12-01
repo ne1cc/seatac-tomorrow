@@ -6,6 +6,8 @@
   "chosen_high_prob_cutoff": 0.72,
   "low_threshold_flights": 60,
   "high_threshold_flights": 150,
+  "baseline_rule_cutoff": 127,
+  "include_tp_cost": true,
   "cost_fn": 12000.0,
   "cost_fp": 2500.0,
   "max_high_rate_cap": 0.2,
@@ -72,9 +74,9 @@
     "fp": 23,
     "fn": 17,
     "tp": 28,
-    "total_cost": 261500.0,
-    "cost_per_day": 1076.1316872427983
+    "total_cost": 331500.0,
+    "cost_per_day": 1364.1975308641975
   },
-  "test_base_cost_243d": 436000.0,
+  "test_base_cost_243d": 415000.0,
   "test_always_normal_cost_243d": 540000.0
 }

@@ -716,8 +716,12 @@ def main() -> None:
         st.markdown("**Week 3 Interactive Cost Check — Choose the Cutoff in Dollars (Held-Out 2026)**")
         cc1, cc2, cc3 = st.columns(3)
         c_fn = cc1.number_input("Cost of Missed HIGH Day (FN, $)", min_value=2000, max_value=50000, value=int(meta["cost_fn"]), step=1000)
-        c_fp = cc2.number_input("Cost of Standby Call-In (FP, $)", min_value=500, max_value=15000, value=int(meta["cost_fp"]), step=500)
+        c_fp = cc2.number_input("Cost of Standby Call-In (FP/TP, $)", min_value=500, max_value=15000, value=int(meta["cost_fp"]), step=500)
         t_dial = cc3.slider("Alert Probability Cutoff (Dial)", 0.15, 0.90, cutoff, 0.02)
+        pay_tp = st.checkbox(
+            "Count standby shift cost on correct HIGH calls (FP + TP) — matches CFO accounting ($125k/yr headline)",
+            value=bool(meta.get("include_tp_cost", True)),
+        )
 
         y_true = (preds["actual_tier"] == "HIGH").astype(int).to_numpy()
         probs_2026 = preds["high_risk_prob"].to_numpy()
@@ -726,19 +730,21 @@ def main() -> None:
         fn = int(((y_true == 1) & (y_pred_dial == 0)).sum())
         fp = int(((y_true == 0) & (y_pred_dial == 1)).sum())
         tn = int(((y_true == 0) & (y_pred_dial == 0)).sum())
-        dial_cost = fp * c_fp + fn * c_fn
+        dial_cost = (fp + (tp if pay_tp else 0)) * c_fp + fn * c_fn
 
-        base_pred = (preds["baseline_4wk"].to_numpy() >= meta["high_threshold_flights"]).astype(int)
+        base_cutoff_flights = int(meta.get("baseline_rule_cutoff", meta["high_threshold_flights"]))
+        base_pred = (preds["baseline_4wk"].to_numpy() >= base_cutoff_flights).astype(int)
+        b_tp = int(((y_true == 1) & (base_pred == 1)).sum())
         b_fn = int(((y_true == 1) & (base_pred == 0)).sum())
         b_fp = int(((y_true == 0) & (base_pred == 1)).sum())
-        base_cost = b_fp * c_fp + b_fn * c_fn
+        base_cost = (b_fp + (b_tp if pay_tp else 0)) * c_fp + b_fn * c_fn
         ann_save = (base_cost - dial_cost) * (365.0 / len(preds))
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("High-Alert Recall", f"{tp / max(tp + fn, 1):.1%}", f"Caught {tp}/{tp + fn} High days")
         m2.metric("Standby Flag Rate", f"{y_pred_dial.mean():.1%}", f"{fp} standby false alarms")
-        m3.metric("2026 Cost (243d)", f"${dial_cost:,.0f}", f"vs. ${base_cost:,.0f} baseline")
-        m4.metric("Annualized Savings", f"${ann_save:,.0f}/yr", "vs. 4-week rolling baseline")
+        m3.metric("2026 Cost (243d)", f"${dial_cost:,.0f}", f"vs. ${base_cost:,.0f} (≥{base_cutoff_flights} rule)")
+        m4.metric("Annualized Savings", f"${ann_save:,.0f}/yr", f"vs. 2025-tuned ≥{base_cutoff_flights} rule")
 
         # Side-by-side Week 3 Curves synced live to t_dial
         ts = np.arange(0.10, 0.95, 0.02)
@@ -750,7 +756,7 @@ def main() -> None:
             _fn = int(((y_true == 1) & (yp == 0)).sum())
             precs_c.append(_tp / max(_tp + _fp, 1))
             recs_c.append(_tp / max(_tp + _fn, 1))
-            costs_c.append((_fp * c_fp + _fn * c_fn) / 1000.0)
+            costs_c.append(((_fp + (_tp if pay_tp else 0)) * c_fp + _fn * c_fn) / 1000.0)
 
         w3_a, w3_b = st.columns(2)
         with w3_a:
@@ -772,7 +778,7 @@ def main() -> None:
         with w3_b:
             fig_cost = go.Figure()
             fig_cost.add_trace(go.Scatter(x=ts, y=costs_c, name="Model 243d Cost ($K)", line=dict(color="#0F2744", width=2.4)))
-            fig_cost.add_hline(y=base_cost / 1000.0, line_dash="dot", line_color="#D97706", annotation_text=f"4-Wk Base (${base_cost/1000:.0f}K)", annotation_position="top left")
+            fig_cost.add_hline(y=base_cost / 1000.0, line_dash="dot", line_color="#D97706", annotation_text=f"Tuned ≥{base_cutoff_flights} (${base_cost/1000:.0f}K)", annotation_position="top left")
             fig_cost.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"${dial_cost/1000:.1f}K")
             fig_cost.update_layout(
                 height=250,
@@ -788,7 +794,7 @@ def main() -> None:
         cm_df = pd.DataFrame(
             [
                 {"Actual \\ Predicted": "Actual Normal / Low (0)", "Pred Normal (0)": f"TN = {tn}", "Pred HIGH (1)": f"FP = {fp} (${fp * c_fp:,.0f})"},
-                {"Actual \\ Predicted": "Actual HIGH ≥150 (1)", "Pred Normal (0)": f"FN = {fn} (${fn * c_fn:,.0f})", "Pred HIGH (1)": f"TP = {tp} (Caught)"},
+                {"Actual \\ Predicted": "Actual HIGH ≥150 (1)", "Pred Normal (0)": f"FN = {fn} (${fn * c_fn:,.0f})", "Pred HIGH (1)": f"TP = {tp} (${tp * c_fp:,.0f} standby)" if pay_tp else f"TP = {tp} (Caught)"},
             ]
         )
         st.dataframe(cm_df, hide_index=True, width="stretch")
