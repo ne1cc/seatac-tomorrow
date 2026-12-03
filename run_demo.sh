@@ -18,6 +18,19 @@ if [ ! -d ".venv" ]; then
   fi
 fi
 
-# 2. Launch offline-safe Streamlit app
+# 2. Wait for Streamlit before opening a private Chrome app window (macOS).
+# The opener times out after 60 seconds; Streamlit remains in the foreground.
+(
+  for attempt in {1..60}; do
+    if curl --fail --silent --max-time 1 http://localhost:8501/_stcore/health >/dev/null; then
+      open -na "Google Chrome" --args --incognito --app=http://localhost:8501
+      exit
+    fi
+    sleep 1
+  done
+  echo "Chrome did not open: app was not ready. Open http://localhost:8501 manually."
+) &
+
+# 3. Launch offline-safe Streamlit without opening a second browser tab.
 echo "Launching Sea-Tac Tomorrow at http://localhost:8501 ..."
-exec .venv/bin/streamlit run app.py
+exec .venv/bin/streamlit run app.py --server.headless true --server.port 8501
