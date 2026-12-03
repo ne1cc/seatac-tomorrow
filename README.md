@@ -11,7 +11,7 @@ Every evening at **6:00 PM**, **Sea-Tac Tomorrow** forecasts how many Seattle-Ta
 
 ## Held-Out 2026 Results (*"Compared to What?"*)
 
-Trained strictly on `2023–2024` (`703` days), tuned strictly on `2025` validation (`365` days), and evaluated **once** on held-out `Jan–Aug 2026` (`243` unseen days) with zero leakage (`.shift(1)` lags + Open-Meteo SEA daily weather):
+Trained strictly on `2023–2024` (`703` days), tuned strictly on `2025` validation (`365` days), and evaluated **once** on held-out `Jan–Aug 2026` (`243` unseen days) with no future data in features (`.shift(1)` lags). Observed Open-Meteo weather and full-day prior-day counts stand in for what is known at 6 PM, so live 6 PM accuracy will likely be lower than this backtest:
 
 | Track | Model | Held-Out 2026 Performance | vs. 4-Week Rolling Baseline |
 |---|---|---|---|
@@ -37,7 +37,7 @@ streamlit run app.py
 
 The Streamlit app reads precomputed artifacts under `artifacts/` and runs **100% offline** in `<1 second`.
 
-### Verify Anti-Leakage Guarantees (Automated Audit & Tests)
+### Verify Anti-Leakage Checks (Automated Audit & Tests)
 
 ```bash
 .venv/bin/python -m src.leakage_audit
