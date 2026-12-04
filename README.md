@@ -1,7 +1,7 @@
 # Sea-Tac Tomorrow — Forecasting Next-Day Flight Disruptions
 
 **BUS AN 517 · ML/AI Methods & Applications · Team 20**
-*Prince Ovbiebo, Alex Sun, Emily Han, Suzy Lin, July Chen*
+*Prince Ovbiebo, Alex Sun, Emily Han, Szu Yu, Lin, July Chen*
 
 **Live Interactive App:** https://seatac-tomorrow-hvxvxzt8aidltcu3dpkzfw.streamlit.app/
 
