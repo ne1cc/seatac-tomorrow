@@ -4,7 +4,7 @@ This repository holds Team 20's BUS AN 517 final capstone project: **Sea-Tac Tom
 Read `PRODUCT.md`, `COURSE_RUBRIC.md`, and `PLAN.md` before proposing features or editing code.
 
 ## Project Identity & Deadlines
-- **Team 20**: Prince Ovbiebo, Alex Sun, Emily Han, Suzy Lin, July Chen
+- **Team 20**: Prince Ovbiebo, Alex Sun, Emily Han, Szu Yu, Lin, July Chen
 - **Track**: Track A — Predictive model in a product (wrapped in a local Streamlit app)
 - **Hard Submission (Deck + Model Card + Product/Repo Link)**: Fri, Dec 4, 2026
 - **Demo Day**: Sat, Dec 5, 2026 (5:00 live pitch + demo, 2:00 judge Q&A)
