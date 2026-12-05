@@ -59,14 +59,14 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .block-container { padding-top: 3.2rem; padding-bottom: 2.2rem; max-width: 1180px; }
+      .block-container { padding-top: 2.8rem; padding-bottom: 2.2rem; max-width: 1180px; }
       header[data-testid="stHeader"] { background: transparent; }
       .hero-banner {
         background: linear-gradient(135deg, #0F2744 0%, #1B3B66 100%);
         color: #FFFFFF;
         padding: 18px 22px;
         border-radius: 10px;
-        margin-bottom: 14px;
+        margin: 0;
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -82,11 +82,40 @@ st.markdown(
       .hero-title { font-size: 1.65rem; font-weight: 800; margin: 0; line-height: 1.15; }
       .hero-sub { font-size: 0.88rem; color: #CBD5E1; margin-top: 3px; }
       .hero-meta { text-align: right; font-size: 0.8rem; color: #E2E8F0; line-height: 1.45; }
+      .decision-grid {
+        display: grid;
+        grid-template-columns: 1.75fr 1fr 1fr 1fr;
+        gap: 1rem;
+        align-items: stretch;
+        width: 100%;
+      }
+      .reveal-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 1rem;
+        align-items: stretch;
+        width: 100%;
+      }
+      @media (max-width: 960px) {
+        .decision-grid, .reveal-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      @media (max-width: 600px) {
+        .decision-grid, .reveal-grid {
+          grid-template-columns: 1fr;
+        }
+      }
       .alert-card {
         border-radius: 10px;
         padding: 14px 16px;
         border: 1.5px solid #CBD5E1;
-        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 100%;
+        box-sizing: border-box;
       }
       .alert-HIGH { background: #FEF2F2; border-color: #EF4444; border-left: 6px solid #DC2626; }
       .alert-NORMAL { background: #FFFBEB; border-color: #F59E0B; border-left: 6px solid #D97706; }
@@ -104,14 +133,21 @@ st.markdown(
       .badge-HIGH { background: #DC2626; color: #FFFFFF; }
       .badge-NORMAL { background: #D97706; color: #FFFFFF; }
       .badge-LOW { background: #16A34A; color: #FFFFFF; }
+      .alert-footer {
+        font-size: 0.80rem;
+        color: #475569;
+        padding-top: 8px;
+        border-top: 1px solid rgba(15, 23, 42, 0.08);
+      }
       .brief-box {
         background: #F8FAFC;
         border: 1px solid #CBD5E1;
         border-left: 4px solid #0D9488;
         border-radius: 8px;
         padding: 12px 16px;
-        margin: 12px 0;
-        font-size: 0.96rem;
+        margin: 0;
+        font-size: 0.95rem;
+        line-height: 1.48;
         color: #0F172A;
       }
       .guardrail-std {
@@ -119,10 +155,11 @@ st.markdown(
         border: 1px solid #F59E0B;
         border-left: 5px solid #D97706;
         border-radius: 8px;
-        padding: 10px 14px;
+        padding: 11px 14px;
         color: #78350F;
         font-size: 0.88rem;
-        margin-top: 8px;
+        line-height: 1.45;
+        margin: 0;
       }
       .guardrail-esc {
         background: #FEF2F2;
@@ -132,19 +169,68 @@ st.markdown(
         padding: 11px 14px;
         color: #7F1D1D;
         font-size: 0.89rem;
-        margin-top: 8px;
+        line-height: 1.45;
+        margin: 0;
       }
       .kpi-box {
         background: #FFFFFF;
         border: 1px solid #CBD5E1;
         border-top: 3.5px solid #0F2744;
         border-radius: 8px;
-        padding: 12px 14px;
-        height: 100%;
+        padding: 14px 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 100%;
+        box-sizing: border-box;
       }
-      .kpi-val { font-size: 1.52rem; font-weight: 800; color: #0F2744; line-height: 1.15; }
-      .kpi-lbl { font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase; }
-      .kpi-sub { font-size: 0.77rem; color: #64748B; margin-top: 3px; }
+      .kpi-val { font-size: 1.65rem; font-weight: 800; color: #0F2744; line-height: 1.15; margin-top: 4px; }
+      .kpi-lbl { font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.3px; }
+      .kpi-sub {
+        font-size: 0.78rem;
+        color: #64748B;
+        line-height: 1.35;
+        padding-top: 8px;
+        border-top: 1px solid #F1F5F9;
+      }
+      .panel-title {
+        font-size: 1.18rem;
+        font-weight: 700;
+        color: #0F2744;
+        line-height: 1.25;
+        margin: 0 0 0.4rem 0;
+      }
+      .picker-lbl {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: #475569;
+        line-height: 1.5;
+        margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* Match selectbox label-to-input gap (4px) on labeled preset picker columns */
+      div[data-testid="stColumn"]:has(.picker-lbl) > div[data-testid="stVerticalBlock"] {
+        gap: 0.25rem;
+      }
+      /* Keep preset / action buttons single-line and uniform height */
+      div[data-testid="stButton"] > button {
+        white-space: nowrap;
+        min-height: 2.5rem;
+      }
+      /* Align chart box border with right-hand dataframe border */
+      div[data-testid="stHorizontalBlock"]:has(.driver-panel-anchor) div[data-testid="stPlotlyChart"] {
+        border: 1px solid rgba(49, 51, 63, 0.16);
+        border-radius: 8px;
+        overflow: hidden;
+        background: #FFFFFF;
+      }
+      /* Neutralize Streamlit's -1rem Markdown bottom margin on custom HTML blocks so vertical gaps stay uniform */
+      div[data-testid="stMarkdownContainer"]:has(> .hero-banner, > .decision-grid, > .reveal-grid, > .brief-box, > .guardrail-std, > .guardrail-esc, > .panel-title, > .picker-lbl) {
+        margin-bottom: 0 !important;
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -217,9 +303,9 @@ def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols:
         )
     )
     fig.update_layout(
-        height=245,
-        margin=dict(l=12, r=30, t=10, b=24),
-        xaxis_title="Impact on Predicted Disrupted Departures (vs. typical day)",
+        height=292,
+        margin=dict(l=12, r=28, t=14, b=40),
+        xaxis_title="Predicted Flight Impact (vs. typical day)",
         yaxis_title="",
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
@@ -229,6 +315,7 @@ def build_shap_bar_chart(feat_row: pd.Series, shap_row: pd.Series, feature_cols:
             zerolinewidth=1.5,
             zerolinecolor="#64748B",
             gridcolor="#E2E8F0",
+            title_font=dict(size=11.5),
         ),
         yaxis=dict(automargin=True),
         font=dict(size=12, color="#1E293B"),
@@ -256,9 +343,7 @@ def render_briefing_body(
     g_reasons: str,
 ) -> None:
     """Render the unified 6:00 PM Ops Briefing layout shared by Backtest and Live What-If modes."""
-    # 1. Decision Row: Staffing Alert Badge + Concrete Shift Headcount + 3 KPIs
-    c_alert, c_k1, c_k2, c_k3 = st.columns([1.75, 1.0, 1.0, 1.0])
-
+    # 1. Decision Row: Equal-height CSS Grid (Alert Card + 3 KPI Cards)
     if tier == "HIGH" and high_prob < cutoff:
         trigger_note = (
             f"Triggered by count forecast ({pred_cnt:.0f} ≥ 150) · "
@@ -270,62 +355,56 @@ def render_briefing_body(
             f" &nbsp;·&nbsp; Cost-tuned cutoff: <strong>{cutoff * 100:.0f}%</strong>"
         )
 
-    with c_alert:
-        st.markdown(
-            f"""
-            <div class="alert-card alert-{tier}">
-              <div class="alert-badge badge-{tier}">{tier} STAFFING ALERT</div>
-              <div style="font-size:0.94rem; font-weight:700; color:#0F172A; margin-bottom:3px;">
-                {TIER_ACTIONS[tier]}
-              </div>
-              <div style="font-size:0.82rem; color:#0F2744; margin-bottom:4px;">
-                <strong>Shift Headcount:</strong> {TIER_HEADCOUNT[tier]}
-              </div>
-              <div style="font-size:0.80rem; color:#475569;">{trigger_note}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
     delta_vs_base = pred_cnt - base_cnt
     wx_detail = (
         f"Gusts {wind_gust:.0f} mph · Snow {snow_in:.2f} in"
         if snow_in > 0.05
         else f"Gusts {wind_gust:.0f} mph · Rain {precip_in:.2f} in"
     )
-    with c_k1:
-        st.markdown(
-            f"""
-            <div class="kpi-box">
-              <div class="kpi-lbl">Predicted Disrupted</div>
-              <div class="kpi-val">{pred_cnt:.0f} <span style="font-size:0.92rem; color:#64748B;">(±{val_mae:.0f})</span></div>
-              <div class="kpi-sub">{delta_vs_base:+.0f} vs. 4-week avg · {pred_cnt / max(sched_flights, 1) * 100:.0f}% of flights</div>
+
+    st.markdown(
+        f"""
+        <div class="decision-grid">
+          <div class="alert-card alert-{tier}">
+            <div>
+              <div class="alert-badge badge-{tier}">{tier} STAFFING ALERT</div>
+              <div style="font-size:0.95rem; font-weight:700; color:#0F172A; margin-bottom:5px; line-height:1.3;">
+                {TIER_ACTIONS[tier]}
+              </div>
+              <div style="font-size:0.83rem; color:#0F2744; line-height:1.38;">
+                <strong>Shift Headcount:</strong> {TIER_HEADCOUNT[tier]}
+              </div>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with c_k2:
-        st.markdown(
-            f"""
-            <div class="kpi-box" style="border-top-color:#64748B;">
+            <div class="alert-footer">{trigger_note}</div>
+          </div>
+
+          <div class="kpi-box">
+            <div>
+              <div class="kpi-lbl">Predicted Disrupted</div>
+              <div class="kpi-val">{pred_cnt:.0f} <span style="font-size:0.95rem; font-weight:700; color:#64748B;">(±{val_mae:.0f})</span></div>
+            </div>
+            <div class="kpi-sub">{delta_vs_base:+.0f} vs. 4-week avg · {pred_cnt / max(sched_flights, 1) * 100:.0f}% of flights</div>
+          </div>
+
+          <div class="kpi-box" style="border-top-color:#64748B;">
+            <div>
               <div class="kpi-lbl">4-Week Rolling Baseline</div>
               <div class="kpi-val">{base_cnt:.0f}</div>
-              <div class="kpi-sub">Naive "same as last 28 days" bar</div>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with c_k3:
-        st.markdown(
-            f"""
-            <div class="kpi-box" style="border-top-color:#0D9488;">
+            <div class="kpi-sub">Naive "same as last 28 days" bar</div>
+          </div>
+
+          <div class="kpi-box" style="border-top-color:#0D9488;">
+            <div>
               <div class="kpi-lbl">Tomorrow Scheduled Load</div>
               <div class="kpi-val">{sched_flights}</div>
-              <div class="kpi-sub">SEA departures · {wx_detail}</div>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            <div class="kpi-sub">SEA departures · {wx_detail}</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     # 2. Deterministic 1-Sentence Plain-English Executive Brief
     st.markdown(
@@ -339,14 +418,20 @@ def render_briefing_body(
     )
 
     # 3. Local SHAP Driver Chart + Carrier Exposure with Estimated Disrupted Share
-    d_col, c_col = st.columns([1.4, 1.05])
+    d_col, c_col = st.columns([1.38, 1.02], vertical_alignment="top")
     with d_col:
-        st.subheader("Why This Forecast? (Top 5 Evening-Before Drivers)")
+        st.markdown(
+            '<div class="panel-title driver-panel-anchor">Why This Forecast? (Top 5 Evening-Before Drivers)</div>',
+            unsafe_allow_html=True,
+        )
         st.plotly_chart(build_shap_bar_chart(feat_row, shap_row, feature_cols), width="stretch")
 
     with c_col:
-        st.subheader("Tomorrow's Carrier Load & Est. Impact")
-        st.dataframe(carrier_df, hide_index=True, width="stretch", height=245)
+        st.markdown(
+            '<div class="panel-title">Tomorrow\'s Carrier Load &amp; Est. Impact</div>',
+            unsafe_allow_html=True,
+        )
+        st.dataframe(carrier_df, hide_index=True, width="stretch", height=292)
 
     # 4. Week 6 Human-in-the-Loop Guardrail Banner
     if g_level == "ESCALATE" and g_reasons:
@@ -433,25 +518,49 @@ def main() -> None:
             st.session_state["selected_date"] = target_date
             st.session_state["reveal_actual"] = False
 
-        pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns([2.0, 0.9, 1.05, 1.2, 1.2])
+        pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns([1.95, 1.02, 1.14, 1.17, 1.17], vertical_alignment="bottom")
         with pcol1:
             selected_date = st.selectbox(
-                "Target Tomorrow Date (Unseen 2026 Held-Out Test — Evening-Before Inputs Only)",
+                "Target Tomorrow Date (2026 Held-Out)",
                 options=all_dates,
                 key="selected_date",
             )
         with pcol2:
-            st.write("")
-            st.button("🟢 Calm Day", width="stretch", on_click=_jump_to, args=(presets["calm_date"],))
+            st.markdown('<div class="picker-lbl">Low Alert · Mar 5</div>', unsafe_allow_html=True)
+            st.button(
+                "🟢 Calm Day",
+                width="stretch",
+                on_click=_jump_to,
+                args=(presets["calm_date"],),
+                help="2026-03-05: Quiet LOW-alert day (52 predicted vs. 52 actual; 4-wk baseline 66).",
+            )
         with pcol3:
-            st.write("")
-            st.button("🔴 High-Risk Catch", width="stretch", on_click=_jump_to, args=(presets["high_catch_date"],))
+            st.markdown('<div class="picker-lbl">Carryover Hit · Mar 14</div>', unsafe_allow_html=True)
+            st.button(
+                "🔴 High-Risk Catch",
+                width="stretch",
+                on_click=_jump_to,
+                args=(presets["high_catch_date"],),
+                help="2026-03-14: Catches post-storm carryover surge (196 predicted vs. 187 actual; baseline missed at 90).",
+            )
         with pcol4:
-            st.write("")
-            st.button("❄️ Snow: 2026-03-13", width="stretch", on_click=_jump_to, args=("2026-03-13",))
+            st.markdown('<div class="picker-lbl">Extreme Snow · Limit</div>', unsafe_allow_html=True)
+            st.button(
+                "❄️ Snow: 2026-03-13",
+                width="stretch",
+                on_click=_jump_to,
+                args=("2026-03-13",),
+                help="2026-03-13: 6.31 in snowstorm — fires HIGH alert & guardrail, but underpredicts severity (151 vs. 371).",
+            )
         with pcol5:
-            st.write("")
-            st.button("⚠️ Miss: 2026-07-16", width="stretch", on_click=_jump_to, args=("2026-07-16",))
+            st.markdown('<div class="picker-lbl">Unseen Storm · Limit</div>', unsafe_allow_html=True)
+            st.button(
+                "⚠️ Miss: 2026-07-16",
+                width="stretch",
+                on_click=_jump_to,
+                args=("2026-07-16",),
+                help="2026-07-16: Unseen afternoon thunderstorm & FAA ground stop — missed at 129 NORMAL vs. 331 actual.",
+            )
 
         day_row = preds.loc[preds["Date"] == selected_date].iloc[0]
         feat_row = daily_feat.loc[daily_feat["Date"] == selected_date].iloc[0]
@@ -492,7 +601,6 @@ def main() -> None:
         )
 
         # Live Judge Verification Toggle
-        st.markdown("")
         reveal = st.toggle("👁️ Reveal Actual 2026 Outcome (Judge Verification)", key="reveal_actual")
         if reveal:
             actual = int(day_row["actual_disrupted"])
@@ -502,16 +610,51 @@ def main() -> None:
             tier = str(day_row["pred_tier"])
             model_err = abs(actual - pred_cnt)
             base_err = abs(actual - base_cnt)
-            beat_txt = (
-                f"✅ Beat 4-week baseline by {base_err - model_err:.0f} flights"
-                if model_err < base_err
-                else f"⚠️ Baseline was closer by {model_err - base_err:.0f} flights (honest miss!)"
+            diff_err = base_err - model_err
+            if diff_err >= 0.5:
+                beat_txt = f"Beat 4-week baseline by {diff_err:.0f} flights"
+                beat_accent, beat_bg, beat_badge = "#16A34A", "#F0FDF4", "OUTPERFORMED"
+            elif abs(diff_err) < 0.5:
+                beat_txt = "Tied 4-week baseline error (0 flights diff)"
+                beat_accent, beat_bg, beat_badge = "#0F2744", "#F8FAFC", "MATCHED BASELINE"
+            else:
+                beat_txt = f"Baseline was closer by {-diff_err:.0f} flights (honest miss!)"
+                beat_accent, beat_bg, beat_badge = "#D97706", "#FFFBEB", "HONEST MISS"
+            st.markdown(
+                f"""
+                <div class="reveal-grid">
+                  <div class="kpi-box">
+                    <div>
+                      <div class="kpi-lbl">Actual Disrupted</div>
+                      <div class="kpi-val">{actual} <span style="font-size:0.95rem; font-weight:700; color:#64748B;">flights</span></div>
+                    </div>
+                    <div class="kpi-sub">{actual_canc} cancelled departures</div>
+                  </div>
+                  <div class="kpi-box" style="border-top-color:#0D9488;">
+                    <div>
+                      <div class="kpi-lbl">Actual vs. Predicted Tier</div>
+                      <div class="kpi-val">{actual_tier}</div>
+                    </div>
+                    <div class="kpi-sub">Model called: <strong>{tier}</strong></div>
+                  </div>
+                  <div class="kpi-box" style="border-top-color:#64748B;">
+                    <div>
+                      <div class="kpi-lbl">Model vs. Baseline Error</div>
+                      <div class="kpi-val">{model_err:.0f} <span style="font-size:0.95rem; font-weight:700; color:#64748B;">flights</span></div>
+                    </div>
+                    <div class="kpi-sub">4-Wk Baseline off by {base_err:.0f} flights</div>
+                  </div>
+                  <div class="kpi-box" style="border-top-color:{beat_accent}; background:{beat_bg};">
+                    <div>
+                      <div class="kpi-lbl">Benchmark Check</div>
+                      <div class="kpi-val" style="font-size:1.25rem; color:{beat_accent};">{beat_badge}</div>
+                    </div>
+                    <div class="kpi-sub" style="color:#0F172A;">{beat_txt}</div>
+                  </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
-            r1, r2, r3, r4 = st.columns(4)
-            r1.metric("Actual Disrupted", f"{actual} flights", f"{actual_canc} cancelled")
-            r2.metric("Actual vs. Predicted Tier", f"{actual_tier} (Actual)", f"Model called: {tier}")
-            r3.metric("Model Error vs. Baseline Error", f"{model_err:.0f} flights", f"4-Wk Baseline off by {base_err:.0f}")
-            r4.info(beat_txt)
 
             if selected_date == "2026-03-13":
                 st.warning(
@@ -581,7 +724,7 @@ def main() -> None:
                 st.session_state["wi_snow"] = round(float(wx["snow_in"]), 2)
                 st.session_state["wi_gust"] = int(round(wx["wind_gust_mph"]))
 
-        b1, b2, b3, b4 = st.columns([1.45, 1.0, 1.15, 1.25])
+        b1, b2, b3, b4 = st.columns([1.45, 1.0, 1.15, 1.25], vertical_alignment="bottom")
         with b1:
             st.button("🌤️ Fetch Live Tomorrow SEA Weather", width="stretch", type="primary", on_click=_fetch_live_cb)
         with b2:
@@ -610,14 +753,14 @@ def main() -> None:
             st.caption(f"ℹ️ {st.session_state['wi_status']}")
 
         # Compact 2-row live input panel
-        s1, s2, s3, s4, s5 = st.columns(5)
+        s1, s2, s3, s4, s5 = st.columns(5, vertical_alignment="top")
         sched = s1.slider("Scheduled SEA Flights", 300, 580, key="wi_sched", step=5)
         lag1 = s2.slider("Yesterday Disrupted", 15, 380, key="wi_lag1", step=5)
         base28 = s3.slider("4-Week Avg Disrupted", 40, 180, key="wi_base28", step=2)
         dow = s4.selectbox("Day of Week", options=list(range(7)), format_func=lambda i: DAY_NAMES[i], key="wi_dow")
         month = s5.selectbox("Month", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES[m - 1], key="wi_month")
 
-        w1, w2, w3, w4, w5 = st.columns(5)
+        w1, w2, w3, w4, w5 = st.columns(5, vertical_alignment="center")
         gust = w1.slider("Max Wind Gust (mph)", 5, 65, key="wi_gust", step=1)
         precip = w2.slider("Daily Rain / Precip (in)", 0.0, 3.0, key="wi_precip", step=0.05)
         snow = w3.slider("Daily Snowfall (in)", 0.0, 8.0, key="wi_snow", step=0.1)
@@ -715,7 +858,7 @@ def main() -> None:
 
         # Interactive Week 3 Dollar Cost Dial + Live Curves + Confusion Matrix
         st.markdown("**Week 3 Interactive Cost Check — Choose the Cutoff in Dollars (Held-Out 2026)**")
-        cc1, cc2, cc3 = st.columns(3)
+        cc1, cc2, cc3 = st.columns(3, vertical_alignment="top")
         c_fn = cc1.number_input("Cost of Missed HIGH Day (FN, $)", min_value=2000, max_value=50000, value=int(meta["cost_fn"]), step=1000)
         c_fp = cc2.number_input("Cost of Standby Call-In (FP/TP, $)", min_value=500, max_value=15000, value=int(meta["cost_fp"]), step=500)
         t_dial = cc3.slider("Alert Probability Cutoff (Dial)", 0.15, 0.90, cutoff, 0.02)
@@ -741,7 +884,7 @@ def main() -> None:
         base_cost = (b_fp + (b_tp if pay_tp else 0)) * c_fp + b_fn * c_fn
         ann_save = (base_cost - dial_cost) * (365.0 / len(preds))
 
-        m1, m2, m3, m4 = st.columns(4)
+        m1, m2, m3, m4 = st.columns(4, vertical_alignment="top")
         m1.metric("High-Alert Recall", f"{tp / max(tp + fn, 1):.1%}", f"Caught {tp}/{tp + fn} High days")
         m2.metric("Standby Flag Rate", f"{y_pred_dial.mean():.1%}", f"{fp} standby false alarms")
         m3.metric("2026 Cost (243d)", f"${dial_cost:,.0f}", f"vs. ${base_cost:,.0f} (≥{base_cutoff_flights} rule)")
@@ -759,20 +902,20 @@ def main() -> None:
             recs_c.append(_tp / max(_tp + _fn, 1))
             costs_c.append(((_fp + (_tp if pay_tp else 0)) * c_fp + _fn * c_fn) / 1000.0)
 
-        w3_a, w3_b = st.columns(2)
+        w3_a, w3_b = st.columns(2, vertical_alignment="top")
         with w3_a:
             fig_pr = go.Figure()
             fig_pr.add_trace(go.Scatter(x=ts, y=precs_c, name="Precision", line=dict(color="#0F2744", width=2.2)))
             fig_pr.add_trace(go.Scatter(x=ts, y=recs_c, name="Recall", line=dict(color="#0D9488", width=2.2)))
             fig_pr.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"Dial: {t_dial:.2f}")
             fig_pr.update_layout(
-                height=250,
-                margin=dict(l=10, r=10, t=25, b=20),
-                title="Precision & Recall vs. Threshold",
+                height=270,
+                margin=dict(l=12, r=12, t=58, b=28),
+                title=dict(text="Precision & Recall vs. Threshold", y=0.95),
                 xaxis_title="Decision Threshold",
                 yaxis_title="Score (0–1)",
                 yaxis=dict(range=[0, 1.05]),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
                 plot_bgcolor="#FFFFFF",
             )
             st.plotly_chart(fig_pr, width="stretch")
@@ -782,12 +925,12 @@ def main() -> None:
             fig_cost.add_hline(y=base_cost / 1000.0, line_dash="dot", line_color="#D97706", annotation_text=f"Tuned ≥{base_cutoff_flights} (${base_cost/1000:.0f}K)", annotation_position="top left")
             fig_cost.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"${dial_cost/1000:.1f}K")
             fig_cost.update_layout(
-                height=250,
-                margin=dict(l=10, r=10, t=25, b=20),
-                title="Expected 243-Day Staffing Cost ($K)",
+                height=270,
+                margin=dict(l=12, r=12, t=58, b=28),
+                title=dict(text="Expected 243-Day Staffing Cost ($K)", y=0.95),
                 xaxis_title="Decision Threshold",
                 yaxis_title="Cost ($ Thousands)",
-                legend=dict(orientation="h", yanchor="bottom", y=1.02),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
                 plot_bgcolor="#FFFFFF",
             )
             st.plotly_chart(fig_cost, width="stretch")
@@ -825,7 +968,7 @@ def main() -> None:
     # EXPANDER 2: FAILURE MODES, LEAKAGE STRESS TEST, RESIDUALS & DRIFT
     # ==========================================================================
     with st.expander("🛡️ Failure Modes, Weather-Leakage Proof, Residual Audit & Drift (PSI)"):
-        f1, f2 = st.columns(2)
+        f1, f2 = st.columns(2, vertical_alignment="top")
         with f1:
             st.markdown("**Week 2 Residual Outlier Plot (2026 Held-Out Test)**")
             fig_res = go.Figure()
@@ -844,8 +987,8 @@ def main() -> None:
             )
             fig_res.add_hline(y=0, line_dash="dash", line_color="#64748B")
             fig_res.update_layout(
-                height=260,
-                margin=dict(l=10, r=10, t=10, b=20),
+                height=270,
+                margin=dict(l=12, r=12, t=12, b=36),
                 xaxis_title="Predicted Disrupted Flights",
                 yaxis_title="Residual (Actual − Predicted)",
                 plot_bgcolor="#FFFFFF",
@@ -864,8 +1007,8 @@ def main() -> None:
                 )
             )
             fig_glob.update_layout(
-                height=260,
-                margin=dict(l=10, r=20, t=10, b=20),
+                height=270,
+                margin=dict(l=12, r=20, t=12, b=36),
                 xaxis_title="Avg |Impact| (Disrupted Flights)",
                 plot_bgcolor="#FFFFFF",
             )
