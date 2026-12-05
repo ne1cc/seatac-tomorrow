@@ -522,10 +522,11 @@ def main() -> None:
                 )
             elif selected_date == "2026-07-16":
                 st.warning(
-                    "**Honest Limitation #2 — Unforecastable Non-Weather Shock (2026-07-16):** "
-                    "331 departures were disrupted despite mild summer weather (0.25 in rain, 22.6 mph gusts). "
-                    "Our model predicted 129 (NORMAL, 63% risk — below our 72% cutoff) because sudden mid-day carrier/ATC "
-                    "meltdowns are invisible at 6:00 PM the night before. That is why we pair our 6 PM alert with a 5 AM FAA NAS check."
+                    "**Honest Limitation #2 — A Thunderstorm Our Daily Data Couldn't See (2026-07-16):** "
+                    "331 departures were disrupted. A thunderstorm led the FAA to stop and then meter SEA traffic, "
+                    "but our daily weather data logged ordinary moderate rain (0.25 in, 22.6 mph gusts). "
+                    "Our model predicted 129 (NORMAL, 63% risk — below our 72% cutoff). That is why a manager "
+                    "checks NWS and FAA status before signing off by 8 PM."
                 )
 
     # ==========================================================================
