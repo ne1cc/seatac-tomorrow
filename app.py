@@ -967,7 +967,7 @@ def main() -> None:
     # ==========================================================================
     # EXPANDER 2: FAILURE MODES, LEAKAGE STRESS TEST, RESIDUALS & DRIFT
     # ==========================================================================
-    with st.expander("🛡️ Failure Modes, Weather-Leakage Proof, Residual Audit & Drift (PSI)"):
+    with st.expander("🛡️ Failure Modes, Leakage Checks & 6 PM Limits, Residual Audit & Drift (PSI)"):
         f1, f2 = st.columns(2, vertical_alignment="top")
         with f1:
             st.markdown("**Week 2 Residual Outlier Plot (2026 Held-Out Test)**")
