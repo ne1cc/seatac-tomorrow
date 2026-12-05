@@ -34,6 +34,7 @@
 ---
 
 ## 4. Dated Decision Log
+- **2026-12-02**: Updated the local demo launcher to wait for Streamlit readiness and automatically open a Chrome Incognito app window on macOS, with Streamlit's default browser opening disabled.
 - **2026-11-26**: Audited existing `sea_flights.py` (backward-looking KPI anomaly explainer) against Team 20's proposal and BUS AN 517 rubric (~10–14/40 as-is). Decided to pivot to **Track A: Sea-Tac Tomorrow** next-day forecasting + staffing alert app.
 - **2026-11-26**: Calibrated technical scope strictly to BUS AN 517 Weeks 1–6 after reviewing Teacher Key notebooks and slides. Kept `Ridge`, `LogisticRegression`, `RandomForest`, `XGBoost`, `SHAP`, Residual Plot, Precision/Recall Threshold Dial + Dollar Cost Matrix, and Week 6 HITL Deployment Blueprint. Cut out-of-scope complexity: Quantile Regression, LightGBM, BTS re-download, and live Ollama (replaced by deterministic SHAP-to-English shift brief per Week 6 "Least Autonomy That Works").
 - **2026-11-26**: Adopted 4-file Markdown memory architecture (`AGENTS.md`, `PRODUCT.md`, `COURSE_RUBRIC.md`, `PLAN.md`) modeled after the course's *Building Lovd with Claude* talk so every future T3 Code thread inherits full course + project grounding automatically.
