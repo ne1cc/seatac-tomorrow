@@ -24,7 +24,6 @@ Limits:
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
 from pathlib import Path
 
 import joblib
@@ -40,6 +39,7 @@ from src.live import (
     build_live_feature_row,
     fetch_live_tomorrow_weather,
     score_live_scenario,
+    seattle_tomorrow,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -47,6 +47,17 @@ ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+# What-If weather slider ranges (low, high). The live-forecast fetch caps values to these
+# too: Streamlit raises and blanks the page when a slider's value is outside its range.
+# The temperature ranges cover every 2023–2026 SEA day in daily_features.csv.
+WI_RANGES = {
+    "wi_gust": (5, 65),
+    "wi_precip": (0.0, 3.0),
+    "wi_snow": (0.0, 8.0),
+    "wi_tmin": (10, 70),
+    "wi_tmax": (20, 100),
+}
 
 # ---------- Page Configuration & Clean Aviation-Ops CSS ----------
 st.set_page_config(
@@ -345,9 +356,11 @@ def render_briefing_body(
     """Render the unified 6:00 PM Ops Briefing layout shared by Backtest and Live What-If modes."""
     # 1. Decision Row: Equal-height CSS Grid (Alert Card + 3 KPI Cards)
     if tier == "HIGH" and high_prob < cutoff:
+        # The count model alone raised HIGH. Weather is not always the reason (e.g. 2026-07-23
+        # is mild), so state the one fact that is always true here.
         trigger_note = (
             f"Triggered by count forecast ({pred_cnt:.0f} ≥ 150) · "
-            f"Classifier score: {high_prob * 100:.0f}% (out-of-range weather)"
+            f"Classifier score: {high_prob * 100:.0f}% (below the {cutoff * 100:.0f}% cutoff)"
         )
     else:
         trigger_note = (
@@ -438,7 +451,7 @@ def render_briefing_body(
         st.markdown(
             f"""
             <div class="guardrail-esc">
-              <strong>⚠️ CONFIRM FIRST — ELEVATED GUARDRAIL TRIGGERED (Week 6 Human-in-the-Loop):</strong>
+              <strong>⚠️ CONFIRM FIRST — ELEVATED GUARDRAIL TRIGGERED (Human-in-the-Loop):</strong>
               {g_reasons}.<br/>
               <em>Required Ops Action:</em> Station manager must verify live NWS storm advisories &amp; FAA Ground Delay Programs before locking 8:00 PM standby shifts.
             </div>
@@ -514,9 +527,13 @@ def main() -> None:
         if "selected_date" not in st.session_state:
             st.session_state["selected_date"] = presets["high_catch_date"]
 
+        def _hide_reveal() -> None:
+            # Every new date starts with its actual outcome hidden, however it was picked.
+            st.session_state["reveal_actual"] = False
+
         def _jump_to(target_date: str) -> None:
             st.session_state["selected_date"] = target_date
-            st.session_state["reveal_actual"] = False
+            _hide_reveal()
 
         pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns([1.95, 1.02, 1.14, 1.17, 1.17], vertical_alignment="bottom")
         with pcol1:
@@ -524,6 +541,7 @@ def main() -> None:
                 "Target Tomorrow Date (2026 Held-Out)",
                 options=all_dates,
                 key="selected_date",
+                on_change=_hide_reveal,
             )
         with pcol2:
             st.markdown('<div class="picker-lbl">Low Alert · Mar 5</div>', unsafe_allow_html=True)
@@ -610,15 +628,16 @@ def main() -> None:
             tier = str(day_row["pred_tier"])
             model_err = abs(actual - pred_cnt)
             base_err = abs(actual - base_cnt)
-            diff_err = base_err - model_err
-            if diff_err >= 0.5:
-                beat_txt = f"Beat 4-week baseline by {diff_err:.0f} flights"
-                beat_accent, beat_bg, beat_badge = "#16A34A", "#F0FDF4", "OUTPERFORMED"
-            elif abs(diff_err) < 0.5:
-                beat_txt = "Tied 4-week baseline error (0 flights diff)"
+            # A gap that rounds to 0 is a tie; calling it a win or a loss by "0 flights"
+            # misreads days like the 2026-07-16 miss (202.0 vs 202.2 flights off).
+            if round(abs(base_err - model_err)) == 0:
+                beat_txt = "≈ Tied with the 4-week baseline (within 1 flight)"
                 beat_accent, beat_bg, beat_badge = "#0F2744", "#F8FAFC", "MATCHED BASELINE"
+            elif model_err < base_err:
+                beat_txt = f"Beat 4-week baseline by {base_err - model_err:.0f} flights"
+                beat_accent, beat_bg, beat_badge = "#16A34A", "#F0FDF4", "OUTPERFORMED"
             else:
-                beat_txt = f"Baseline was closer by {-diff_err:.0f} flights (honest miss!)"
+                beat_txt = f"Baseline was closer by {model_err - base_err:.0f} flights (honest miss!)"
                 beat_accent, beat_bg, beat_badge = "#D97706", "#FFFBEB", "HONEST MISS"
             st.markdown(
                 f"""
@@ -676,9 +695,10 @@ def main() -> None:
     # MODE 2: LIVE TOMORROW & INTERACTIVE WHAT-IF SIMULATOR (REAL-TIME MODEL!)
     # ==========================================================================
     else:
-        tomorrow = date.today() + timedelta(days=1)
+        tomorrow = seattle_tomorrow()
+        custom_label = f"Custom Scenario ({tomorrow.strftime('%a %b %d, %Y')})"
         defaults = {
-            "wi_label": f"Custom Scenario ({tomorrow.strftime('%a %b %d, %Y')})",
+            "wi_label": custom_label,
             "wi_sched": 465,
             "wi_lag1": 95,
             "wi_base28": 92,
@@ -692,9 +712,12 @@ def main() -> None:
             "wi_hol": False,
             "wi_status": "",
         }
-        for k, v in defaults.items():
-            if k not in st.session_state:
-                st.session_state[k] = v
+        # Streamlit deletes a widget's key whenever the widget is not drawn (e.g. while the
+        # Backtest is showing) but keeps plain keys such as wi_label and wi_status. Refilling
+        # only the missing keys paired default sliders with the last preset's title, so reset
+        # the whole scenario together once the slider keys are gone.
+        if "wi_sched" not in st.session_state:
+            st.session_state.update(defaults)
 
         def _apply_preset(label: str, sched: int, lag1: int, base28: int, gust: int, precip: float, snow: float, tmin: int, tmax: int, dow: int, month: int, hol: bool) -> None:
             st.session_state["wi_label"] = label
@@ -711,6 +734,16 @@ def main() -> None:
             st.session_state["wi_hol"] = hol
             st.session_state["wi_status"] = f"Loaded preset: {label}"
 
+        def _mark_custom() -> None:
+            # A hand edit means the inputs no longer match the loaded preset or forecast, so the
+            # title becomes a custom name that agrees with the chosen day and month.
+            ss = st.session_state
+            if (ss["wi_dow"], ss["wi_month"]) == (tomorrow.weekday(), tomorrow.month):
+                ss["wi_label"] = custom_label
+            else:
+                ss["wi_label"] = f"Custom Scenario (a {DAY_NAMES[ss['wi_dow']]} in {MONTH_NAMES[ss['wi_month'] - 1]})"
+            ss["wi_status"] = ""
+
         def _fetch_live_cb() -> None:
             ok, wx, msg = fetch_live_tomorrow_weather()
             st.session_state["wi_status"] = msg
@@ -718,11 +751,22 @@ def main() -> None:
                 st.session_state["wi_label"] = f"Live SEA Tomorrow ({wx['date_label']})"
                 st.session_state["wi_dow"] = wx["day_of_week"]
                 st.session_state["wi_month"] = wx["month"]
-                st.session_state["wi_tmin"] = int(round(wx["temp_min_f"]))
-                st.session_state["wi_tmax"] = int(round(wx["temp_max_f"]))
-                st.session_state["wi_precip"] = round(float(wx["precip_in"]), 2)
-                st.session_state["wi_snow"] = round(float(wx["snow_in"]), 2)
-                st.session_state["wi_gust"] = int(round(wx["wind_gust_mph"]))
+                fetched = {
+                    "wi_tmin": int(round(wx["temp_min_f"])),
+                    "wi_tmax": int(round(wx["temp_max_f"])),
+                    "wi_precip": round(float(wx["precip_in"]), 2),
+                    "wi_snow": round(float(wx["snow_in"]), 2),
+                    "wi_gust": int(round(wx["wind_gust_mph"])),
+                }
+                # Cap each value to its slider's range (see WI_RANGES) and say so on screen.
+                capped = []
+                for key, value in fetched.items():
+                    lo, hi = WI_RANGES[key]
+                    st.session_state[key] = min(max(value, lo), hi)
+                    if st.session_state[key] != value:
+                        capped.append(f"{key.removeprefix('wi_')} {value} → {st.session_state[key]}")
+                if capped:
+                    st.session_state["wi_status"] += f" Capped to the slider range: {', '.join(capped)}."
 
         b1, b2, b3, b4 = st.columns([1.45, 1.0, 1.15, 1.25], vertical_alignment="bottom")
         with b1:
@@ -752,20 +796,22 @@ def main() -> None:
         if st.session_state.get("wi_status"):
             st.caption(f"ℹ️ {st.session_state['wi_status']}")
 
-        # Compact 2-row live input panel
+        # Compact 2-row live input panel. Every model input is on screen (the high temp used to be
+        # hidden state left over from the last preset), and any hand edit calls _mark_custom.
         s1, s2, s3, s4, s5 = st.columns(5, vertical_alignment="top")
-        sched = s1.slider("Scheduled SEA Flights", 300, 580, key="wi_sched", step=5)
-        lag1 = s2.slider("Yesterday Disrupted", 15, 380, key="wi_lag1", step=5)
-        base28 = s3.slider("4-Week Avg Disrupted", 40, 180, key="wi_base28", step=2)
-        dow = s4.selectbox("Day of Week", options=list(range(7)), format_func=lambda i: DAY_NAMES[i], key="wi_dow")
-        month = s5.selectbox("Month", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES[m - 1], key="wi_month")
+        sched = s1.slider("Scheduled SEA Flights", 300, 580, key="wi_sched", step=5, on_change=_mark_custom)
+        lag1 = s2.slider("Yesterday Disrupted", 15, 380, key="wi_lag1", step=5, on_change=_mark_custom)
+        base28 = s3.slider("4-Week Avg Disrupted", 40, 180, key="wi_base28", step=2, on_change=_mark_custom)
+        dow = s4.selectbox("Day of Week", options=list(range(7)), format_func=lambda i: DAY_NAMES[i], key="wi_dow", on_change=_mark_custom)
+        month = s5.selectbox("Month", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES[m - 1], key="wi_month", on_change=_mark_custom)
 
-        w1, w2, w3, w4, w5 = st.columns(5, vertical_alignment="center")
-        gust = w1.slider("Max Wind Gust (mph)", 5, 65, key="wi_gust", step=1)
-        precip = w2.slider("Daily Rain / Precip (in)", 0.0, 3.0, key="wi_precip", step=0.05)
-        snow = w3.slider("Daily Snowfall (in)", 0.0, 8.0, key="wi_snow", step=0.1)
-        tmin = w4.slider("Forecast Low Temp (°F)", 15, 65, key="wi_tmin", step=1)
-        hol = w5.checkbox("Holiday Travel Window (±2d)", key="wi_hol")
+        w1, w2, w3, w4, w5, w6 = st.columns(6, vertical_alignment="center")
+        gust = w1.slider("Max Wind Gust (mph)", *WI_RANGES["wi_gust"], key="wi_gust", step=1, on_change=_mark_custom)
+        precip = w2.slider("Daily Rain / Precip (in)", *WI_RANGES["wi_precip"], key="wi_precip", step=0.05, on_change=_mark_custom)
+        snow = w3.slider("Daily Snowfall (in)", *WI_RANGES["wi_snow"], key="wi_snow", step=0.1, on_change=_mark_custom)
+        tmin = w4.slider("Forecast Low Temp (°F)", *WI_RANGES["wi_tmin"], key="wi_tmin", step=1, on_change=_mark_custom)
+        tmax = w5.slider("Forecast High Temp (°F)", *WI_RANGES["wi_tmax"], key="wi_tmax", step=1, on_change=_mark_custom)
+        hol = w6.checkbox("Holiday Travel Window (±2d)", key="wi_hol", on_change=_mark_custom)
 
         live_feat = build_live_feature_row(
             scheduled_flights=sched,
@@ -775,7 +821,7 @@ def main() -> None:
             precip_in=float(precip),
             snow_in=float(snow),
             temp_min_f=float(tmin),
-            temp_max_f=float(max(st.session_state["wi_tmax"], tmin + 8)),
+            temp_max_f=float(tmax),  # build_live_feature_row keeps it ≥ low + 4°F
             day_of_week=dow,
             month=month,
             is_holiday_window=hol,
@@ -813,7 +859,7 @@ def main() -> None:
     # ==========================================================================
     # EXPANDER 1: HELD-OUT 2026 SCORECARD + WEEK 3 THRESHOLD DIAL & CURVES
     # ==========================================================================
-    with st.expander("📊 2026 Held-Out Scorecard & Week 3 Dollar Threshold Dial (Compared to 4-Week Baseline)"):
+    with st.expander("📊 2026 Held-Out Scorecard & Dollar Threshold Dial (Compared to 4-Week Baseline)"):
         st.caption(
             "All models trained on 2023–2024, tuned strictly on 2025 validation, and evaluated ONCE on held-out Jan–Aug 2026 (243 days)."
         )
@@ -857,11 +903,12 @@ def main() -> None:
         st.dataframe(clf_tbl, hide_index=True, width="stretch")
 
         # Interactive Week 3 Dollar Cost Dial + Live Curves + Confusion Matrix
-        st.markdown("**Week 3 Interactive Cost Check — Choose the Cutoff in Dollars (Held-Out 2026)**")
+        st.markdown("**Interactive Cost Check — Choose the Cutoff in Dollars (Held-Out 2026)**")
         cc1, cc2, cc3 = st.columns(3, vertical_alignment="top")
         c_fn = cc1.number_input("Cost of Missed HIGH Day (FN, $)", min_value=2000, max_value=50000, value=int(meta["cost_fn"]), step=1000)
         c_fp = cc2.number_input("Cost of Standby Call-In (FP/TP, $)", min_value=500, max_value=15000, value=int(meta["cost_fp"]), step=500)
-        t_dial = cc3.slider("Alert Probability Cutoff (Dial)", 0.15, 0.90, cutoff, 0.02)
+        # Min 0.14 keeps the 0.02 steps on even hundredths, so a dragged dial can land back on 0.72.
+        t_dial = cc3.slider("Alert Probability Cutoff (Dial)", 0.14, 0.90, cutoff, 0.02)
         pay_tp = st.checkbox(
             "Count standby shift cost on correct HIGH calls (FP + TP) — matches CFO accounting ($125k/yr headline)",
             value=bool(meta.get("include_tp_cost", True)),
@@ -909,8 +956,8 @@ def main() -> None:
             fig_pr.add_trace(go.Scatter(x=ts, y=recs_c, name="Recall", line=dict(color="#0D9488", width=2.2)))
             fig_pr.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"Dial: {t_dial:.2f}")
             fig_pr.update_layout(
-                height=270,
-                margin=dict(l=12, r=12, t=58, b=28),
+                height=285,
+                margin=dict(l=10, r=10, t=65, b=20),
                 title=dict(text="Precision & Recall vs. Threshold", y=0.95),
                 xaxis_title="Decision Threshold",
                 yaxis_title="Score (0–1)",
@@ -925,8 +972,8 @@ def main() -> None:
             fig_cost.add_hline(y=base_cost / 1000.0, line_dash="dot", line_color="#D97706", annotation_text=f"Tuned ≥{base_cutoff_flights} (${base_cost/1000:.0f}K)", annotation_position="top left")
             fig_cost.add_vline(x=t_dial, line_dash="dash", line_color="#DC2626", annotation_text=f"${dial_cost/1000:.1f}K")
             fig_cost.update_layout(
-                height=270,
-                margin=dict(l=12, r=12, t=58, b=28),
+                height=285,
+                margin=dict(l=10, r=10, t=65, b=20),
                 title=dict(text="Expected 243-Day Staffing Cost ($K)", y=0.95),
                 xaxis_title="Decision Threshold",
                 yaxis_title="Cost ($ Thousands)",
@@ -970,7 +1017,7 @@ def main() -> None:
     with st.expander("🛡️ Failure Modes, Weather-Leakage Proof, Residual Audit & Drift (PSI)"):
         f1, f2 = st.columns(2, vertical_alignment="top")
         with f1:
-            st.markdown("**Week 2 Residual Outlier Plot (2026 Held-Out Test)**")
+            st.markdown("**Residual Outlier Plot (2026 Held-Out Test)**")
             fig_res = go.Figure()
             fig_res.add_trace(
                 go.Scatter(
@@ -996,7 +1043,7 @@ def main() -> None:
             st.plotly_chart(fig_res, width="stretch")
 
         with f2:
-            st.markdown("**Week 4 Global Driver Audit (Mean |SHAP| Across 2026)**")
+            st.markdown("**Global Driver Audit (Mean |SHAP| Across 2026)**")
             mean_abs = shap_reg[feature_cols].abs().mean().sort_values(ascending=False).head(8)[::-1]
             fig_glob = go.Figure(
                 go.Bar(
@@ -1050,7 +1097,7 @@ def main() -> None:
 
         st.markdown(
             f"""
-            **Week 1 Drift Check (2023–2025 vs. 2026):** Median disrupted departures rose from
+            **Drift Check (2023–2025 vs. 2026):** Median disrupted departures rose from
             **{meta['train_median_disrupted']:.1f} → {meta['test_median_disrupted']:.1f} (+{(meta['test_median_disrupted']/meta['train_median_disrupted']-1)*100:.0f}%)**.
             Input PSI scores: `{meta['psi_2026_vs_train']}`.
             """
