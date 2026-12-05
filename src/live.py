@@ -21,8 +21,9 @@ Limits:
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 import pandas as pd
@@ -55,6 +56,28 @@ TIER_HEADCOUNT = {
     "NORMAL": "Run standard baseline roster (0 extra standby call-ins).",
     "HIGH": "Call in +6 standby crew (4 gate/rebooking agents + 2 ramp leads) for 05:30–10:00 bank.",
 }
+
+try:
+    SEA_TZ = ZoneInfo("America/Los_Angeles")
+except ZoneInfoNotFoundError:
+    # shortcut: a host with no time-zone database falls back to fixed PST, an hour off in summer.
+    SEA_TZ = timezone(timedelta(hours=-8))
+
+
+def seattle_tomorrow(now: datetime | None = None) -> date:
+    """
+    Return tomorrow's date on the Seattle calendar, whatever zone the server clock uses.
+
+    Contract:
+        - `now` is an optional timezone-aware moment (tests pass a fixed UTC time);
+          it defaults to the current time.
+
+    Limits:
+        - Hosted servers usually run in UTC, where date.today() turns over at 4 PM
+          Pacific (5 PM in summer); that is why this does not use date.today().
+    """
+    now = now or datetime.now(SEA_TZ)
+    return now.astimezone(SEA_TZ).date() + timedelta(days=1)
 
 
 def fetch_live_tomorrow_weather(timeout: int = 8) -> tuple[bool, dict[str, Any], str]:
@@ -97,7 +120,7 @@ def fetch_live_tomorrow_weather(timeout: int = 8) -> tuple[bool, dict[str, Any],
         }
         return True, weather, f"Loaded live Open-Meteo SEA forecast for {weather['date_label']}."
     except Exception as exc:
-        tomorrow = date.today() + timedelta(days=1)
+        tomorrow = seattle_tomorrow()
         return (
             False,
             {},

@@ -446,7 +446,7 @@ def train_and_evaluate(val_only: bool = False) -> dict[str, Any]:
         "test_flag_rate": 0.0,
         "test_cost_243d": test_always_normal_cost,
         "annualized_savings_vs_base": (test_base_cost - test_always_normal_cost) * annualize_factor,
-        "notes": f"Accuracy={(1 - y_test_clf.mean()):.1%} despite 0% recall (Week 3 illusion)",
+        "notes": f"Accuracy={(1 - y_test_clf.mean()):.1%} despite 0% recall",
     })
     test_clf_details: dict[str, dict[str, Any]] = {}
     for name in ["LogisticRegression", "RandomForest", "XGBoost"]:
